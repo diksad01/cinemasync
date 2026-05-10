@@ -4,26 +4,18 @@ import { getSocket } from '@/hooks/useSocket'
 import { useStore } from '@/store'
 import { useWatchHistory, type HistoryItem } from '@/hooks/useWatchHistory'
 
-interface TmdbMovie {
-  id: number
-  tmdbId: number
+interface OmdbMovie {
+  id: string
+  imdbId: string
   title: string
   year: string
   rating: string | null
-  votes: number
   overview: string
   poster: string | null
-  backdrop: string | null
-  genres: number[]
-  source: 'tmdb'
-}
-
-interface TmdbDetail extends Omit<TmdbMovie, 'genres'> {
-  runtime: number
-  tagline: string
   genres: string[]
-  trailerKey: string | null
-  imdbId: string | null
+  runtime: string | null
+  director: string | null
+  source: 'omdb'
 }
 
 interface ArchiveMovie {
@@ -34,19 +26,19 @@ interface ArchiveMovie {
   source: 'archive'
 }
 
-type AnyMovie = TmdbMovie | ArchiveMovie
+type AnyMovie = OmdbMovie | ArchiveMovie
 
 const GENRE_PILLS = [
-  { label: 'Trending', endpoint: '/api/tmdb/trending' },
-  { label: 'Popular',  endpoint: '/api/tmdb/popular' },
-  { label: 'Action',   endpoint: '/api/tmdb/genre/28' },
-  { label: 'Comedy',   endpoint: '/api/tmdb/genre/35' },
-  { label: 'Drama',    endpoint: '/api/tmdb/genre/18' },
-  { label: 'Horror',   endpoint: '/api/tmdb/genre/27' },
-  { label: 'Sci-Fi',   endpoint: '/api/tmdb/genre/878' },
-  { label: 'Docs',     endpoint: '/api/tmdb/genre/99' },
-  { label: 'Romance',  endpoint: '/api/tmdb/genre/10749' },
-  { label: 'Classic',  endpoint: '/api/search?q=classic' },
+  { label: 'Popular',    q: 'popular movies' },
+  { label: 'Action',     q: 'action' },
+  { label: 'Comedy',     q: 'comedy' },
+  { label: 'Drama',      q: 'drama' },
+  { label: 'Horror',     q: 'horror' },
+  { label: 'Sci-Fi',     q: 'science fiction' },
+  { label: 'Romance',    q: 'romance' },
+  { label: 'Docs',       q: 'documentary' },
+  { label: 'Animation',  q: 'animation' },
+  { label: 'Classic',    q: 'classic' },
 ]
 
 interface MovieBrowserProps { onClose: () => void }
@@ -81,29 +73,14 @@ function StarRating({ rating }: { rating: string | null }) {
 }
 
 /* ─── Movie detail modal ─────────────────────────────────────────── */
-function MovieDetail({ movie, onPlay, onBack }: { movie: TmdbMovie; onPlay: (url: string, title: string, poster: string) => void; onBack: () => void }) {
-  const [detail, setDetail] = useState<TmdbDetail | null>(null)
+function MovieDetail({ movie, onPlay, onBack }: { movie: OmdbMovie; onPlay: (url: string, title: string, poster: string) => void; onBack: () => void }) {
   const [finding, setFinding] = useState(false)
   const [archiveStatus, setArchiveStatus] = useState<'idle' | 'searching' | 'found' | 'notfound'>('idle')
   const [archiveUrl, setArchiveUrl] = useState('')
 
-  useEffect(() => {
-    const isTmdbId = typeof movie.id === 'number'
-    const url = isTmdbId
-      ? `/api/movie/detail?tmdbId=${movie.id}&imdbId=${(movie as any).imdbId || ''}`
-      : `/api/movie/detail?imdbId=${movie.id}&title=${encodeURIComponent(movie.title)}&year=${movie.year}`
-    axios.get(url).then(r => setDetail(r.data)).catch(() => {})
-  }, [movie.id])
-
   const searchYouTube = () => {
     const q = encodeURIComponent(`${movie.title} ${movie.year} full movie free`)
     window.open(`https://www.youtube.com/results?search_query=${q}`, '_blank')
-  }
-
-  const playTrailer = () => {
-    if (!detail?.trailerKey) return
-    const url = `https://www.youtube.com/watch?v=${detail.trailerKey}`
-    onPlay(url, `${movie.title} — Trailer`, movie.poster || '')
   }
 
   const findOnArchive = async () => {
@@ -129,18 +106,10 @@ function MovieDetail({ movie, onPlay, onBack }: { movie: TmdbMovie; onPlay: (url
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
-      {/* Backdrop */}
-      {(detail?.backdrop || movie.backdrop) && (
-        <div className="relative w-full shrink-0" style={{ height: 180 }}>
-          <img src={detail?.backdrop || movie.backdrop || ''} className="w-full h-full object-cover" alt="" />
-          <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(14,17,23,0.1), var(--surface))' }} />
-          <button onClick={onBack} className="absolute top-3 left-3 w-8 h-8 rounded-full flex items-center justify-center text-sm" style={{ background: 'rgba(6,8,15,0.7)', color: 'var(--text)', border: '1px solid var(--border)' }}>←</button>
-        </div>
-      )}
-
       <div className="flex-1 overflow-y-auto">
         <div className="flex gap-4 px-5 pt-4 pb-3">
-          {/* Poster */}
+          {/* Back + Poster */}
+          <button onClick={onBack} className="absolute top-3 left-3 w-8 h-8 rounded-full flex items-center justify-center text-sm z-10" style={{ background: 'rgba(6,8,15,0.7)', color: 'var(--text)', border: '1px solid var(--border)' }}>←</button>
           {movie.poster && (
             <img src={movie.poster} alt={movie.title} className="shrink-0 rounded-xl object-cover shadow-lg" style={{ width: 90, height: 135 }} onError={e => { (e.target as HTMLImageElement).src = FALLBACK }} />
           )}
@@ -148,13 +117,13 @@ function MovieDetail({ movie, onPlay, onBack }: { movie: TmdbMovie; onPlay: (url
             <h2 className="font-bold text-base leading-tight mb-1" style={{ color: 'var(--text)' }}>{movie.title}</h2>
             <div className="flex flex-wrap gap-2 mb-2">
               {movie.year && <span className="text-xs" style={{ color: 'var(--muted)' }}>{movie.year}</span>}
-              {detail?.runtime && <span className="text-xs" style={{ color: 'var(--muted)' }}>{Math.floor(detail.runtime / 60)}h {detail.runtime % 60}m</span>}
+              {movie.runtime && <span className="text-xs" style={{ color: 'var(--muted)' }}>{movie.runtime}</span>}
+              {movie.director && <span className="text-xs" style={{ color: 'var(--muted)' }}>Dir. {movie.director}</span>}
               <StarRating rating={movie.rating} />
             </div>
-            {detail?.tagline && <p className="text-xs italic mb-2" style={{ color: 'var(--muted)' }}>"{detail.tagline}"</p>}
-            {typeof detail?.genres !== 'undefined' && Array.isArray(detail.genres) && detail.genres.length > 0 && (
+            {movie.genres.length > 0 && (
               <div className="flex flex-wrap gap-1 mb-2">
-                {(detail.genres as string[]).map((g: string) => (
+                {movie.genres.map(g => (
                   <span key={g} className="px-2 py-0.5 rounded-full text-[10px]" style={{ background: 'var(--gold-glow)', color: 'var(--gold)', border: '1px solid var(--gold-border)' }}>{g}</span>
                 ))}
               </div>
@@ -168,16 +137,6 @@ function MovieDetail({ movie, onPlay, onBack }: { movie: TmdbMovie; onPlay: (url
 
         {/* Action buttons */}
         <div className="px-5 pb-5 space-y-2">
-          {/* Trailer — primary CTA if available */}
-          {detail?.trailerKey && (
-            <button
-              onClick={playTrailer}
-              className="w-full py-3 rounded-xl font-bold text-sm"
-              style={{ background: 'var(--gold)', color: 'var(--bg)' }}
-            >
-              ▶ Watch Trailer
-            </button>
-          )}
 
           {/* YouTube search — opens in new tab */}
           <button
@@ -231,8 +190,7 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
   const [results, setResults] = useState<AnyMovie[]>([])
   const [loading, setLoading] = useState(false)
   const [history, setHistory] = useState<HistoryItem[]>([])
-  const [selected, setSelected] = useState<TmdbMovie | null>(null)
-  const [noTmdb, setNoTmdb] = useState(false)
+  const [selected, setSelected] = useState<OmdbMovie | null>(null)
   const { setVideoUrl, addMessage } = useStore()
   const { getHistory, clearHistory, addToHistory } = useWatchHistory()
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -241,7 +199,6 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
     if (tab === 'history') setHistory(getHistory())
   }, [tab])
 
-  // Load initial genre on mount
   useEffect(() => { loadGenre(GENRE_PILLS[0]) }, [])
 
   const loadGenre = useCallback(async (pill: typeof GENRE_PILLS[0]) => {
@@ -250,52 +207,32 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
     setSelected(null)
     setLoading(true)
     try {
-      const { data } = await axios.get(pill.endpoint)
-      if (data.results) {
+      const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(pill.q)}`)
+      if (data.results?.length) {
         setResults(data.results)
-        setNoTmdb(false)
-      } else if (Array.isArray(data)) {
-        setResults(data.map((d: any) => ({ ...d, source: 'archive' } as ArchiveMovie)))
-        setNoTmdb(true)
-      }
-    } catch {
-      // TMDB unavailable — fall back to OMDb search using genre label
-      try {
-        const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(pill.label === 'Trending' || pill.label === 'Popular' ? 'best movies' : pill.label)}`)
-        if (data.results?.length) {
-          setResults(data.results)
-          setNoTmdb(true)
-        } else {
-          setNoTmdb(true)
-          setResults([])
-        }
-      } catch {
-        setNoTmdb(true)
+      } else {
         setResults([])
       }
+    } catch {
+      setResults([])
     }
     setLoading(false)
   }, [])
 
-  const searchTmdb = useCallback(async (q: string) => {
+  const searchMovies = useCallback(async (q: string) => {
     if (!q.trim()) { loadGenre(activeGenre); return }
     setLoading(true)
     setSelected(null)
     try {
-      const { data } = await axios.get(`/api/tmdb/search?q=${encodeURIComponent(q)}`)
-      if (data.results) {
+      const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(q)}`)
+      if (data.results?.length) {
         setResults(data.results)
-        setNoTmdb(false)
       } else {
-        throw new Error('no tmdb')
+        const { data: archiveData } = await axios.get(`/api/search?q=${encodeURIComponent(q)}`)
+        setResults(archiveData.map((d: any) => ({ ...d, source: 'archive' } as ArchiveMovie)))
       }
     } catch {
-      // Fall back to Archive.org
-      try {
-        const { data } = await axios.get(`/api/search?q=${encodeURIComponent(q)}`)
-        setResults(data.map((d: any) => ({ ...d, source: 'archive' } as ArchiveMovie)))
-        setNoTmdb(true)
-      } catch { setResults([]) }
+      setResults([])
     }
     setLoading(false)
   }, [activeGenre, loadGenre])
@@ -303,7 +240,7 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
   const handleQueryChange = (val: string) => {
     setQuery(val)
     if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => searchTmdb(val), 400)
+    debounceRef.current = setTimeout(() => searchMovies(val), 400)
   }
 
   const playMovie = (url: string, title: string, poster: string = '') => {
@@ -336,7 +273,6 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
         <div className="flex items-center justify-between px-4 py-3 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
           <div className="flex items-center gap-3">
             <span className="font-bold text-sm" style={{ color: 'var(--gold)' }}>🎬 Movie Browser</span>
-            {noTmdb && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,160,60,0.1)', color: 'var(--gold)', border: '1px solid rgba(255,160,60,0.2)' }}>IMDb data · add TMDB_API_KEY for full posters</span>}
             <div className="flex gap-1">
               {(['browse', 'history'] as const).map(t => (
                 <button key={t} onClick={() => setTab(t)}
@@ -348,12 +284,7 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer" title="Movie data by TMDB">
-              <img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" style={{ height: 10, opacity: 0.45, filter: 'brightness(0) invert(1)' }} />
-            </a>
-            <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center interactive text-sm" style={{ color: 'var(--muted)', border: '1px solid var(--border)' }}>✕</button>
-          </div>
+          <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center interactive text-sm shrink-0" style={{ color: 'var(--muted)', border: '1px solid var(--border)' }}>✕</button>
         </div>
 
         {tab === 'browse' ? (
@@ -403,20 +334,20 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
                 ) : (
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                     {results.map((movie, i) => {
-                      const isTmdb = movie.source === 'tmdb'
-                      const tm = movie as TmdbMovie
+                      const isOmdb = movie.source === 'omdb'
+                      const om = movie as OmdbMovie
                       const am = movie as ArchiveMovie
-                      const poster = isTmdb ? (tm.poster || FALLBACK) : am.thumbnail
-                      const title = isTmdb ? tm.title : am.title
-                      const year = isTmdb ? tm.year : ''
-                      const rating = isTmdb ? tm.rating : null
+                      const poster = isOmdb ? (om.poster || FALLBACK) : (am.thumbnail || FALLBACK)
+                      const title = isOmdb ? om.title : am.title
+                      const year = isOmdb ? om.year : ''
+                      const rating = isOmdb ? om.rating : null
 
                       return (
                         <div
-                          key={isTmdb ? tm.id : am.identifier ?? i}
+                          key={isOmdb ? om.id : (am.identifier ?? i)}
                           className="rounded-xl overflow-hidden group cursor-pointer interactive flex flex-col"
                           style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}
-                          onClick={() => isTmdb ? setSelected(tm) : playArchiveDirect(am)}
+                          onClick={() => isOmdb ? setSelected(om) : playArchiveDirect(am)}
                         >
                           <div className="relative overflow-hidden" style={{ aspectRatio: '2/3' }}>
                             <img
@@ -428,7 +359,7 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
                             <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-center pb-3"
                               style={{ background: 'linear-gradient(to top, rgba(6,8,15,0.9) 0%, transparent 60%)' }}>
                               <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg" style={{ background: 'var(--gold)', color: 'var(--bg)' }}>
-                                {isTmdb ? 'Details' : 'Watch'}
+                                {isOmdb ? 'Details' : 'Watch'}
                               </span>
                             </div>
                             {rating && (

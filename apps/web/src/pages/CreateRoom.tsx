@@ -46,19 +46,10 @@ export default function CreateRoom() {
     if (!query.trim()) return
     setLoading(true); setError(''); setResults([])
     try {
-      const { data } = await axios.get(`/api/tmdb/search?q=${encodeURIComponent(query)}`)
-      if (data.results?.length) {
-        setResults(data.results.map((m: any) => ({ ...m, source: 'tmdb' })))
-      } else {
-        setError('No results found')
-      }
-    } catch {
-      try {
-        const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(query)}`)
-        if (data.results?.length) setResults(data.results.map((m: any) => ({ ...m, source: 'omdb' })))
-        else setError('No results found')
-      } catch { setError('Search failed') }
-    }
+      const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(query)}`)
+      if (data.results?.length) setResults(data.results.map((m: any) => ({ ...m, source: 'omdb' })))
+      else setError('No results found')
+    } catch { setError('Search failed') }
     setLoading(false)
   }
 
