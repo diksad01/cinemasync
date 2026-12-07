@@ -4,6 +4,7 @@ import { apiUrl } from '@/lib/api'
 import { useStore } from '@/store'
 import { getSocket } from '@/hooks/useSocket'
 import { useVideoSync } from '@/hooks/useVideoSync'
+import type { StreamStatus } from '@/hooks/useCinemaStream'
 import { parseSrtToVtt, shiftVttTimestamps, createVttBlobUrl } from '@/lib/subtitles'
 import YouTubePlayer from './YouTubePlayer'
 
@@ -29,9 +30,18 @@ interface VideoPlayerProps {
   onStopStream?: () => void
   onStartLocalStream?: (file: File, videoEl: HTMLVideoElement) => void
   streamError?: string | null
+  streamStatus?: StreamStatus
+  onRetryStream?: () => void
 }
 
-export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalStream, streamError }: VideoPlayerProps) {
+export default function VideoPlayer({
+  onOpenSource,
+  onStopStream,
+  onStartLocalStream,
+  streamError,
+  streamStatus,
+  onRetryStream,
+}: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const liveVideoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
@@ -63,12 +73,14 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
   const [showSubMenu, setShowSubMenu] = useState(false)
   const [ambilightColor, setAmbilightColor] = useState<string>('rgba(240, 192, 96, 0.14)')
   const [needsStreamTap, setNeedsStreamTap] = useState(false)
+  const [hasLiveFrames, setHasLiveFrames] = useState(false)
+  const [showSlowReconnect, setShowSlowReconnect] = useState(false)
   const [dualLocalUrl, setDualLocalUrl] = useState<string | null>(null)
   const [dualFileName, setDualFileName] = useState<string>('')
 
   const isLocalHostStreaming = activeStream?.mode === 'local' && !!localCinemaStream
   const isLocalHostMode = videoType === 'local_host' || isLocalHostStreaming || !!localFileRequest
-  const isViewerLiveStream = !!remoteCinemaStream && !localCinemaStream
+  const isViewerLiveStream = (!!remoteCinemaStream || !!activeStream) && !localCinemaStream
   const isScreenHostPreview = activeStream?.mode === 'screen' && !!localCinemaStream
   const isLiveWebRTC = isViewerLiveStream || isScreenHostPreview
 
@@ -95,6 +107,40 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
     }
   }, [videoType, videoUrl])
 
+  // Track whether decoded remote WebRTC frames have arrived
+  useEffect(() => {
+    setHasLiveFrames(false)
+    setShowSlowReconnect(false)
+    const vid = liveVideoRef.current
+    if (!vid || !isViewerLiveStream) return
+
+    const checkFrames = () => {
+      if (vid.videoWidth > 0 || vid.readyState >= 2) {
+        setHasLiveFrames(true)
+        setShowSlowReconnect(false)
+      }
+    }
+    checkFrames()
+    vid.addEventListener('loadeddata', checkFrames)
+    vid.addEventListener('playing', checkFrames)
+    vid.addEventListener('resize', checkFrames)
+    return () => {
+      vid.removeEventListener('loadeddata', checkFrames)
+      vid.removeEventListener('playing', checkFrames)
+      vid.removeEventListener('resize', checkFrames)
+    }
+  }, [isViewerLiveStream, remoteCinemaStream, activeStream?.hostId])
+
+  // Show reconnect prompt if no frames arrive within 6 seconds
+  useEffect(() => {
+    if (!isViewerLiveStream || hasLiveFrames) {
+      setShowSlowReconnect(false)
+      return
+    }
+    const t = setTimeout(() => setShowSlowReconnect(true), 6000)
+    return () => clearTimeout(t)
+  }, [isViewerLiveStream, hasLiveFrames, remoteCinemaStream, activeStream?.hostId])
+
   // Attach live WebRTC stream (viewer or screen-share host preview)
   useEffect(() => {
     const vid = liveVideoRef.current
@@ -113,7 +159,12 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
       vid.volume = Math.max(0, Math.min(1, eff))
       vid.play()
         .then(() => setNeedsStreamTap(false))
-        .catch(() => setNeedsStreamTap(true))
+        .catch(() => {
+          // Mobile browsers block unmuted autoplay — start muted right away so video plays immediately
+          vid.muted = true
+          vid.play().catch(() => {})
+          setNeedsStreamTap(true)
+        })
     }
   }, [isViewerLiveStream, isScreenHostPreview, remoteCinemaStream, localCinemaStream])
 
@@ -328,7 +379,9 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
           ref={liveVideoRef}
           autoPlay
           playsInline
-          muted={isScreenHostPreview}
+          muted={isScreenHostPreview || needsStreamTap}
+          onLoadedData={() => setHasLiveFrames(true)}
+          onPlaying={() => setHasLiveFrames(true)}
           className="flex-1 w-full h-full object-contain bg-black"
         />
 
@@ -342,19 +395,56 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
           </span>
         </div>
 
-        {/* iOS Safari Tap-to-Watch & Hear */}
-        {needsStreamTap && (
+        {/* Viewer connection / frame status card while waiting for video */}
+        {!isScreenHostPreview && !hasLiveFrames && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 z-20 pointer-events-none px-4">
+            <div
+              className="px-4 py-2.5 rounded-2xl text-xs font-medium text-center glass pointer-events-auto"
+              style={{ border: '1px solid rgba(198,165,107,0.35)', color: 'var(--ink)' }}
+            >
+              <p className="mb-1">
+                {streamStatus === 'failed'
+                  ? `Could not connect directly to ${activeStream?.hostName || 'Partner'}'s stream.`
+                  : streamStatus === 'reconnecting'
+                  ? 'Reconnecting video...'
+                  : `Connecting to ${activeStream?.hostName || 'Partner'}'s stream...`}
+              </p>
+              {(streamStatus === 'failed' || showSlowReconnect) && onRetryStream && (
+                <button
+                  onClick={onRetryStream}
+                  className="mt-1.5 px-4 py-1.5 rounded-full text-xs font-semibold"
+                  style={{ background: 'linear-gradient(135deg, var(--gold), var(--gold-hover))', color: '#172536' }}
+                >
+                  🔄 Reconnect Stream
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Safari / Chrome Tap-to-Unmute / Watch & Hear */}
+        {!isScreenHostPreview && needsStreamTap && (
           <button
             onClick={() => {
-              if (liveVideoRef.current) {
-                liveVideoRef.current.muted = false
-                liveVideoRef.current.play().then(() => setNeedsStreamTap(false)).catch(() => {})
-              }
+              const vid = liveVideoRef.current
+              if (!vid) return
+              vid.muted = false
+              const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
+              vid.volume = Math.max(0, Math.min(1, eff))
+              setNeedsStreamTap(false)
+              vid.play().catch((err) => {
+                if (err?.name === 'NotAllowedError') {
+                  setNeedsStreamTap(true)
+                } else {
+                  vid.muted = true
+                  vid.play().catch(() => {})
+                }
+              })
             }}
-            className="absolute inset-0 m-auto w-64 h-14 rounded-full flex items-center justify-center gap-2 font-bold text-sm shadow-2xl z-20 anim-gold-pulse"
+            className="absolute bottom-14 left-1/2 -translate-x-1/2 px-5 h-11 rounded-full flex items-center justify-center gap-2 font-bold text-xs shadow-2xl z-30 anim-gold-pulse whitespace-nowrap"
             style={{ background: 'linear-gradient(135deg, var(--gold), var(--gold-hover))', color: 'var(--bg)' }}
           >
-            🎬 Tap to Watch & Hear
+            {hasLiveFrames ? '🔊 Tap for Sound' : '🎬 Tap to Watch & Hear'}
           </button>
         )}
 
@@ -385,6 +475,15 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
                 className="w-20 h-1 appearance-none rounded-full cursor-pointer"
                 style={{ background: `linear-gradient(to right, var(--gold) ${movieVolume * 100}%, rgba(255,255,255,0.15) ${movieVolume * 100}%)` }}
               />
+              {onRetryStream && (
+                <button
+                  onClick={onRetryStream}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium ml-1"
+                  style={{ background: 'rgba(255,255,255,0.08)', color: 'var(--ink)', border: '1px solid rgba(255,255,255,0.14)' }}
+                >
+                  🔄 Reconnect
+                </button>
+              )}
             </div>
           )}
           <button onClick={fullscreen} className="ml-auto text-sm px-2 py-1 rounded interactive" style={{ color: 'var(--text)' }}>⛶</button>

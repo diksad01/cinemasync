@@ -1,6 +1,7 @@
 import axios from 'axios'
 
 const STORAGE_KEY = 'sw_api_url'
+const DEFAULT_PROD_API = 'https://cinemasync-mkcl.onrender.com'
 
 function normalizeOrigin(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '')
@@ -31,7 +32,9 @@ export function getApiBase(): string {
     if (stored && stored.trim()) return normalizeOrigin(stored)
   }
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined) || ''
-  return envUrl ? normalizeOrigin(envUrl) : ''
+  if (envUrl && envUrl.trim()) return normalizeOrigin(envUrl)
+  if (import.meta.env.PROD) return DEFAULT_PROD_API
+  return ''
 }
 
 export function setApiBase(url: string): void {

@@ -117,9 +117,11 @@ export default function WatchRoom() {
 
   const {
     streamError,
+    streamStatus,
     startScreenShare,
     startLocalFileStream,
     stopHosting,
+    retryStream,
   } = useCinemaStream()
 
   const {
@@ -505,6 +507,8 @@ export default function WatchRoom() {
             onOpenSource={() => setShowSource(true)}
             onStopStream={() => stopHosting(true)}
             streamError={streamError}
+            streamStatus={streamStatus}
+            onRetryStream={retryStream}
             onStartLocalStream={(file, vidEl) => {
               startLocalFileStream(file, vidEl)
             }}

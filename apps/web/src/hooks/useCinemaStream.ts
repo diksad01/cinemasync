@@ -3,6 +3,8 @@ import { useStore } from '@/store'
 import { getSocket } from '@/hooks/useSocket'
 import { getIceServers, enhanceOpusStereoSdp } from '@/lib/ice'
 
+export type StreamStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed'
+
 interface AudioGraph {
   ctx: AudioContext
   source: MediaElementAudioSourceNode
@@ -28,18 +30,41 @@ export function useCinemaStream() {
   } = useStore()
 
   const [streamError, setStreamError] = useState<string | null>(null)
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>('idle')
   const [quality, setQuality] = useState<'480p' | '720p' | '1080p'>('720p')
   const qualityRef = useRef<'480p' | '720p' | '1080p'>('720p')
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
   const hostStreamRef = useRef<MediaStream | null>(null)
   const localVideoElRef = useRef<HTMLVideoElement | null>(null)
   const localObjectUrlRef = useRef<string | null>(null)
   const activeGraphRef = useRef<AudioGraph | null>(null)
   const hostMetaRef = useRef<{ mode: 'screen' | 'local'; title: string } | null>(null)
+  const requestedHostRef = useRef<string | null>(null)
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Pre-warm TURN / ICE credentials on mount so WebRTC handshakes have relay ready
+  useEffect(() => {
+    getIceServers().catch(() => {})
+  }, [])
+
+  const flushPendingIce = useCallback(async (peerId: string, pc: RTCPeerConnection) => {
+    const queued = pendingIceRef.current.get(peerId)
+    if (!queued || queued.length === 0) return
+    pendingIceRef.current.delete(peerId)
+    for (const cand of queued) {
+      await pc.addIceCandidate(cand).catch(() => {})
+    }
+  }, [])
 
   const closeAllPcs = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
+    }
     pcsRef.current.forEach((pc) => pc.close())
     pcsRef.current.clear()
+    pendingIceRef.current.clear()
   }, [])
 
   const stopHosting = useCallback((emitStop = true) => {
@@ -60,6 +85,8 @@ export function useCinemaStream() {
     }
     activeGraphRef.current = null
     hostMetaRef.current = null
+    requestedHostRef.current = null
+    setStreamStatus('idle')
     setLocalCinemaStream(null)
     setActiveStream(null)
     if (useStore.getState().videoType === 'local_host') {
@@ -76,6 +103,7 @@ export function useCinemaStream() {
     if (!socket || !stream) return
 
     pcsRef.current.get(viewerId)?.close()
+    pendingIceRef.current.delete(viewerId)
     const iceConfig = await getIceServers()
     const pc = new RTCPeerConnection(iceConfig)
     pcsRef.current.set(viewerId, pc)
@@ -113,7 +141,11 @@ export function useCinemaStream() {
 
     const offer = await pc.createOffer()
     const enhancedSdp = enhanceOpusStereoSdp(offer.sdp || '')
-    await pc.setLocalDescription({ type: offer.type, sdp: enhancedSdp })
+    try {
+      await pc.setLocalDescription({ type: offer.type, sdp: enhancedSdp })
+    } catch {
+      await pc.setLocalDescription(offer)
+    }
     socket.emit('stream_offer', { toId: viewerId, offer: pc.localDescription! })
   }, [])
 
@@ -300,13 +332,17 @@ export function useCinemaStream() {
 
     const handleStreamStart = (info: any) => {
       setActiveStream(info)
-      if (info.hostId !== socket.id) {
+      if (info?.hostId && info.hostId !== socket.id && !hostStreamRef.current) {
+        requestedHostRef.current = info.hostId
+        setStreamStatus('connecting')
         socket.emit('stream_request')
       }
     }
 
     const handleStreamStop = () => {
       closeAllPcs()
+      requestedHostRef.current = null
+      setStreamStatus('idle')
       setRemoteCinemaStream(null)
       setActiveStream(null)
     }
@@ -319,13 +355,20 @@ export function useCinemaStream() {
 
     const handleStreamOffer = async ({ fromId, offer }: { fromId: string; offer: RTCSessionDescriptionInit }) => {
       pcsRef.current.get(fromId)?.close()
+      setStreamStatus('connecting')
       const iceConfig = await getIceServers()
       const pc = new RTCPeerConnection(iceConfig)
       pcsRef.current.set(fromId, pc)
 
+      const assembledStream = new MediaStream()
       pc.ontrack = (event) => {
-        const stream = event.streams[0] || new MediaStream([event.track])
-        setRemoteCinemaStream(stream)
+        const tracks = event.streams[0] ? event.streams[0].getTracks() : [event.track]
+        tracks.forEach((t) => {
+          if (!assembledStream.getTracks().some((x) => x.id === t.id)) {
+            assembledStream.addTrack(t)
+          }
+        })
+        setRemoteCinemaStream(new MediaStream(assembledStream.getTracks()))
       }
 
       pc.onicecandidate = ({ candidate }) => {
@@ -334,16 +377,61 @@ export function useCinemaStream() {
         }
       }
 
+      pc.oniceconnectionstatechange = () => {
+        const state = pc.iceConnectionState
+        if (state === 'connected' || state === 'completed') {
+          if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current)
+            reconnectTimerRef.current = null
+          }
+          setStreamStatus('connected')
+        } else if (state === 'checking') {
+          setStreamStatus('connecting')
+        } else if (state === 'disconnected') {
+          setStreamStatus('reconnecting')
+          if (!reconnectTimerRef.current) {
+            reconnectTimerRef.current = setTimeout(() => {
+              reconnectTimerRef.current = null
+              if (
+                pc.iceConnectionState !== 'connected' &&
+                pc.iceConnectionState !== 'completed' &&
+                !hostStreamRef.current &&
+                useStore.getState().activeStream
+              ) {
+                socket.emit('stream_request')
+              }
+            }, 4000)
+          }
+        } else if (state === 'failed') {
+          setStreamStatus('failed')
+          pc.close()
+          pcsRef.current.delete(fromId)
+          if (!reconnectTimerRef.current) {
+            reconnectTimerRef.current = setTimeout(() => {
+              reconnectTimerRef.current = null
+              if (!hostStreamRef.current && useStore.getState().activeStream) {
+                socket.emit('stream_request')
+              }
+            }, 1500)
+          }
+        }
+      }
+
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (pc.connectionState === 'closed') {
           pcsRef.current.delete(fromId)
         }
       }
 
       await pc.setRemoteDescription(offer)
+      await flushPendingIce(fromId, pc)
       const answer = await pc.createAnswer()
       const enhancedSdp = enhanceOpusStereoSdp(answer.sdp || '')
-      await pc.setLocalDescription({ type: answer.type, sdp: enhancedSdp })
+      try {
+        await pc.setLocalDescription({ type: answer.type, sdp: enhancedSdp })
+      } catch {
+        await pc.setLocalDescription(answer)
+      }
       socket.emit('stream_answer', { toId: fromId, answer: pc.localDescription! })
     }
 
@@ -351,13 +439,18 @@ export function useCinemaStream() {
       const pc = pcsRef.current.get(fromId)
       if (pc) {
         await pc.setRemoteDescription(answer).catch(() => {})
+        await flushPendingIce(fromId, pc)
       }
     }
 
     const handleStreamIce = async ({ fromId, candidate }: { fromId: string; candidate: RTCIceCandidateInit }) => {
       const pc = pcsRef.current.get(fromId)
-      if (pc) {
+      if (pc && pc.remoteDescription) {
         await pc.addIceCandidate(candidate).catch(() => {})
+      } else {
+        const queue = pendingIceRef.current.get(fromId) || []
+        queue.push(candidate)
+        pendingIceRef.current.set(fromId, queue)
       }
     }
 
@@ -368,11 +461,6 @@ export function useCinemaStream() {
     socket.on('stream_answer', handleStreamAnswer)
     socket.on('stream_ice', handleStreamIce)
 
-    // If joining mid-stream, request offer immediately once connected
-    if (isConnected && activeStream && activeStream.hostId !== socket.id && !hostStreamRef.current) {
-      socket.emit('stream_request')
-    }
-
     return () => {
       socket.off('stream_start', handleStreamStart)
       socket.off('stream_stop', handleStreamStop)
@@ -381,7 +469,36 @@ export function useCinemaStream() {
       socket.off('stream_answer', handleStreamAnswer)
       socket.off('stream_ice', handleStreamIce)
     }
-  }, [activeStream?.hostId, isConnected, socketVersion, closeAllPcs, createHostPeer, setActiveStream, setRemoteCinemaStream])
+  }, [socketVersion, closeAllPcs, createHostPeer, flushPendingIce, setActiveStream, setRemoteCinemaStream])
+
+  // If joining mid-stream (or reconnecting), request stream offer once without tearing down listeners
+  useEffect(() => {
+    const socket = getSocket()
+    if (
+      isConnected &&
+      socket &&
+      activeStream &&
+      activeStream.hostId !== socket.id &&
+      !hostStreamRef.current &&
+      requestedHostRef.current !== activeStream.hostId
+    ) {
+      requestedHostRef.current = activeStream.hostId
+      setStreamStatus('connecting')
+      socket.emit('stream_request')
+    }
+  }, [isConnected, socketVersion, activeStream?.hostId])
+
+  const retryStream = useCallback(() => {
+    closeAllPcs()
+    requestedHostRef.current = null
+    setRemoteCinemaStream(null)
+    setStreamStatus('connecting')
+    const socket = getSocket()
+    if (socket && useStore.getState().activeStream) {
+      requestedHostRef.current = useStore.getState().activeStream?.hostId || null
+      socket.emit('stream_request')
+    }
+  }, [closeAllPcs, setRemoteCinemaStream])
 
   useEffect(() => {
     const socket = getSocket()
@@ -399,9 +516,11 @@ export function useCinemaStream() {
   return {
     quality,
     streamError,
+    streamStatus,
     isHosting: !!hostStreamRef.current,
     startScreenShare,
     startLocalFileStream,
     stopHosting,
+    retryStream,
   }
 }
