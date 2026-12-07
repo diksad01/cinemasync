@@ -10,7 +10,7 @@ import ConstellationBackdrop from '@/components/ConstellationBackdrop'
 import TicketGeneratorModal from '@/components/TicketGeneratorModal'
 
 const features = [
-  { icon: '🎬', eyebrow: 'WATCH ANYTHING', title: 'Screen & Tab Cinema', desc: 'Share Prime Video, Netflix, DStv Stream, or VLC from your laptop — she watches on iPhone Safari with stereo sound.' },
+  { icon: '🎬', eyebrow: 'WATCH ANYTHING', title: 'Screen & Tab Cinema', desc: 'Share Prime Video, Netflix, DStv Stream, or VLC in real time with crisp stereo sound on any device.' },
   { icon: '⚡', eyebrow: 'ZERO WAIT', title: 'Instant Local Stream', desc: 'Stream a downloaded movie straight from your laptop in 2 seconds with synced .srt subtitles and zero upload.' },
   { icon: '🫶', eyebrow: 'COUPLE RITUALS', title: 'Made for Two', desc: 'VIP Cinema Ticket invites, Hold Hands pulse, 1-tap whispers, Polaroid memories, and a shared Our Story diary.' },
   { icon: '🌙', eyebrow: 'LATE NIGHTS', title: 'Starlight Sleep Mode', desc: 'Drift off together on voice or FaceCam as the movie gently fades out into a quiet starry night.' },

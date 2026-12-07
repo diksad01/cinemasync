@@ -120,7 +120,7 @@ export default function SourceModal({
             canScreenShare ? (
               <div className="space-y-3.5">
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-                  Open a movie tab on your laptop and stream it in real time to Addaulat’s iPhone or Android with stereo audio.
+                  Open a movie tab on your laptop and stream it in real time to your partner with stereo audio.
                 </p>
 
                 {/* Streaming Launchpad */}
@@ -237,7 +237,7 @@ export default function SourceModal({
                   <span className="text-[10px] px-2.5 py-0.5 rounded-full font-semibold" style={{ background: 'var(--burgundy)', color: '#fffdfc' }}>Easiest</span>
                 </div>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-                  Pick an MP4/WebM/MKV from your laptop — streams directly via WebRTC to her iPhone immediately with zero upload.
+                  Pick an MP4/WebM/MKV from your laptop — streams directly via WebRTC in real time with zero upload.
                 </p>
               </button>
 
