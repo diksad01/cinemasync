@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getSocket } from '@/hooks/useSocket'
+import { useStore } from '@/store'
 
 interface FloatingEmoji {
   id: string
@@ -10,6 +11,7 @@ interface FloatingEmoji {
 
 export default function EmojiReaction() {
   const [emojis, setEmojis] = useState<FloatingEmoji[]>([])
+  const socketVersion = useStore((s) => s.socketVersion)
 
   const spawnEmoji = useCallback((emoji: string) => {
     const id = crypto.randomUUID()
@@ -26,7 +28,7 @@ export default function EmojiReaction() {
     const onReaction = ({ emoji }: { emoji: string }) => spawnEmoji(emoji)
     socket.on('reaction', onReaction)
     return () => { socket.off('reaction', onReaction) }
-  }, [spawnEmoji])
+  }, [spawnEmoji, socketVersion])
 
   if (!emojis.length) return null
 

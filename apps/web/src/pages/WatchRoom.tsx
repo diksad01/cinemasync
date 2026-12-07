@@ -3,69 +3,126 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useSocket, getSocket } from '@/hooks/useSocket'
 import { useFileShare } from '@/hooks/useFileShare'
+import { useCinemaStream } from '@/hooks/useCinemaStream'
 import { usePlan } from '@/hooks/usePlan'
 import { useUsername } from '@/hooks/useUsername'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
+import { applyTheme } from '@/lib/themes'
 import VideoPlayer from '@/components/VideoPlayer'
 import ChatSidebar from '@/components/ChatSidebar'
+import CoupleSpace from '@/components/CoupleSpace'
 import CountdownOverlay from '@/components/CountdownOverlay'
-import FileShareButton from '@/components/FileShareButton'
 import IncomingFileModal from '@/components/IncomingFileModal'
 import SyncToast from '@/components/SyncToast'
 import EmojiReaction from '@/components/EmojiReaction'
-import WaitingOverlay from '@/components/WaitingOverlay'
 import ThemeSwitcher from '@/components/ThemeSwitcher'
 import VideoQueue from '@/components/VideoQueue'
 import FaceCamBar from '@/components/FaceCamBar'
 import MovieBrowser from '@/components/MovieBrowser'
 import PinnedMoments from '@/components/PinnedMoments'
+import SourceModal from '@/components/SourceModal'
+import IntermissionOverlay from '@/components/IntermissionOverlay'
+import PokeOverlay from '@/components/PokeOverlay'
+import LightsDimOverlay from '@/components/LightsDimOverlay'
+import HoldHandOverlay from '@/components/HoldHandOverlay'
+import TouchpointOverlay from '@/components/TouchpointOverlay'
+import SleepModeOverlay from '@/components/SleepModeOverlay'
+import TicketGeneratorModal from '@/components/TicketGeneratorModal'
 import { KnockNotification } from '@/components/KnockOverlay'
 import { UpgradeWarningBanner, SessionEndedOverlay } from '@/components/UpgradeBanner'
+
+function isYouTube(url: string) {
+  return /youtube\.com|youtu\.be/i.test(url)
+}
+
+function captureVideoSnapshot(): string {
+  try {
+    const vid = document.querySelector('.video-container video') as HTMLVideoElement | null
+    if (!vid || vid.readyState < 2 || !vid.videoWidth) return ''
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return ''
+    ctx.drawImage(vid, 0, 0, 320, 180)
+    return canvas.toDataURL('image/jpeg', 0.65)
+  } catch {
+    return ''
+  }
+}
 
 export default function WatchRoom() {
   const { roomId } = useParams<{ roomId: string }>()
   const navigate = useNavigate()
-  const { userName, userColor, videoUrl, setVideoUrl, users, isConnected, isChatOpen, toggleChat, setRoom, setUserName, addMessage, hostId } = useStore()
+  const {
+    userName,
+    userColor,
+    setVideoUrl,
+    users,
+    isConnected,
+    isChatOpen,
+    toggleChat,
+    setRoom,
+    setUserName,
+    addMessage,
+    hostId,
+    controlMode,
+    intermission,
+    coupleData,
+    readyNames,
+    theme,
+    setTheme,
+    socketVersion,
+  } = useStore()
+
   const pendingUrl = useRef(localStorage.getItem('sw_pending_url') || '')
   const [receivingProgress, setReceivingProgress] = useState(0)
   const [copied, setCopied] = useState(false)
   const [showBrowser, setShowBrowser] = useState(false)
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const drawerTouchStart = useRef(0)
-  const plan = usePlan()
-  const { name: storedName, saveName } = useUsername()
-  const isPaid = plan.tier !== 'free'
-  const { showWarning, sessionEnded, dismissWarning } = useSessionTimer(isPaid)
+  const [showSource, setShowSource] = useState(false)
+  const [showSleepPicker, setShowSleepPicker] = useState(false)
+  const [showTicketModal, setShowTicketModal] = useState(false)
+  const [panelTab, setPanelTab] = useState<'chat' | 'couple'>('chat')
+  const [isReady, setIsReady] = useState(false)
+  const [isHoldingHand, setIsHoldingHand] = useState(false)
 
-  // Ensure user has a name — use stored username first
+  // Polaroid Memory Capture Modal
+  const [showMemoryModal, setShowMemoryModal] = useState(false)
+  const [memorySnap, setMemorySnap] = useState('')
+  const [memoryCaption, setMemoryCaption] = useState('')
+  const [memoryMovie, setMemoryMovie] = useState('')
+
+  const plan = usePlan()
+  const { name: storedName } = useUsername()
+  const isUnlimited = plan.isPersonalMode || plan.tier !== 'free'
+  const { showWarning, sessionEnded, dismissWarning } = useSessionTimer(isUnlimited)
+
   useEffect(() => {
     if (!userName) {
       const saved = storedName || localStorage.getItem('sw_name') || ''
       if (saved) {
         setUserName(saved)
+      } else if (roomId) {
+        navigate(`/join/${roomId}`, { replace: true })
       } else {
-        const name = prompt('Enter your name to join:')
-        if (name) {
-          saveName(name.trim())
-          setUserName(name.trim())
-        } else {
-          navigate('/')
-        }
+        navigate('/')
       }
     }
-  }, [userName])
+  }, [userName, roomId])
 
-  // Connect socket
   useSocket(roomId || null, userName, userColor, plan.maxViewers)
-
-  // P2P file sharing
   const socket = getSocket()
+
   const {
-    offerFile,
+    streamError,
+    startScreenShare,
+    startLocalFileStream,
+    stopHosting,
+  } = useCinemaStream()
+
+  const {
     acceptFile,
     rejectFile,
-    isTransferring,
-    sendProgress,
     incomingFile,
     handleFileOffer,
     handleFileAccepted,
@@ -82,7 +139,6 @@ export default function WatchRoom() {
     onProgress: setReceivingProgress,
   })
 
-  // Wire file sharing socket events
   useEffect(() => {
     if (!socket) return
     socket.on('file_offer', handleFileOffer)
@@ -100,15 +156,15 @@ export default function WatchRoom() {
       socket.off('webrtc_ice', handleWebRTCIce)
       socket.off('file_transfer_progress')
     }
-  }, [socket, handleFileOffer, handleFileAccepted, handleWebRTCOffer, handleWebRTCAnswer, handleWebRTCIce])
+  }, [socket, socketVersion, handleFileOffer, handleFileAccepted, handleWebRTCOffer, handleWebRTCAnswer, handleWebRTCIce])
 
-  // Send pending URL once connected
   useEffect(() => {
     if (isConnected && pendingUrl.current && roomId) {
-      const socket = getSocket()
-      if (socket) {
-        setVideoUrl(pendingUrl.current, isYouTube(pendingUrl.current) ? 'iframe' : 'direct')
-        socket.emit('sync_url', { url: pendingUrl.current, videoType: isYouTube(pendingUrl.current) ? 'iframe' : 'direct' })
+      const sock = getSocket()
+      if (sock) {
+        const vt = isYouTube(pendingUrl.current) ? 'youtube' : 'direct'
+        setVideoUrl(pendingUrl.current, vt)
+        sock.emit('sync_url', { url: pendingUrl.current, videoType: vt })
       }
       localStorage.removeItem('sw_pending_url')
       pendingUrl.current = ''
@@ -117,8 +173,19 @@ export default function WatchRoom() {
 
   useEffect(() => { if (roomId) setRoom(roomId) }, [roomId])
 
-  const copyLink = () => {
+  // Reset local ready state when readyNames empties after countdown triggers
+  useEffect(() => {
+    if (readyNames.length === 0) setIsReady(false)
+  }, [readyNames.length])
+
+  const copyOrShareLink = async () => {
     const url = `${window.location.origin}/join/${roomId}`
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: coupleData.cinemaName || 'Our Cinema', url })
+        return
+      } catch {}
+    }
     navigator.clipboard.writeText(url).catch(() => {})
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -126,76 +193,242 @@ export default function WatchRoom() {
 
   const isHost = hostId === getSocket()?.id
 
+  const toggleControlMode = () => {
+    if (!isHost) return
+    const next = controlMode === 'shared' ? 'host' : 'shared'
+    getSocket()?.emit('control_mode', { controlMode: next })
+  }
+
+  const toggleReady = () => {
+    const next = !isReady
+    setIsReady(next)
+    getSocket()?.emit('ready_toggle', { ready: next })
+  }
+
+  const startHoldHand = () => {
+    if (isHoldingHand) return
+    setIsHoldingHand(true)
+    getSocket()?.emit('hold_hand', { holding: true })
+  }
+
+  const endHoldHand = () => {
+    if (!isHoldingHand) return
+    setIsHoldingHand(false)
+    getSocket()?.emit('hold_hand', { holding: false })
+  }
+
+  const openPolaroidModal = () => {
+    setMemorySnap(captureVideoSnapshot())
+    setMemoryMovie(coupleData.tonightTitle || 'Movie Night')
+    setMemoryCaption('')
+    setShowMemoryModal(true)
+  }
+
+  const savePolaroidMemory = () => {
+    if (!memoryCaption.trim()) return
+    const vid = document.querySelector('.video-container video') as HTMLVideoElement | null
+    getSocket()?.emit('memory_add', {
+      caption: memoryCaption.trim(),
+      movieTitle: memoryMovie.trim() || 'Movie Night',
+      timestampSec: vid ? vid.currentTime : undefined,
+      imageDataUrl: memorySnap || undefined,
+    })
+    setShowMemoryModal(false)
+    setPanelTab('couple')
+  }
+
+  const triggerIntermission = () => {
+    const sock = getSocket()
+    if (!sock) return
+    if (intermission?.active) sock.emit('intermission_end')
+    else sock.emit('intermission_start', { reason: 'Getting snacks 🍿' })
+  }
+
+  const toggleQuickTheme = () => {
+    const next = theme === 'our-ivory' ? 'our-midnight' : 'our-ivory'
+    setTheme(next)
+    applyTheme(next)
+  }
+
   const leave = () => {
+    endHoldHand()
+    stopHosting(true)
     getSocket()?.disconnect()
     setRoom(null)
     navigate('/')
   }
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden" style={{ background: 'var(--bg)' }}>
-      {/* Top bar */}
+    <div
+      className="h-[100dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
+      style={{ background: 'var(--bg)' }}
+    >
+      {/* Sticky Our Story Glassmorphic Header */}
       <header
-        className="flex items-center justify-between px-3 py-2 shrink-0 z-10 glass anim-fade-up"
+        className="flex items-center justify-between px-3 py-2 h-[56px] shrink-0 z-20 glass"
         style={{ borderBottom: '1px solid var(--border)' }}
       >
-        <div className="flex items-center gap-2">
-          <span className="text-sw-gold font-bold text-sm hidden sm:inline">SomniWatch</span>
-          {roomId && <span className="room-code">{roomId}</span>}
-          <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{
-              background: isConnected ? 'var(--green)' : 'var(--red)',
-              boxShadow: isConnected ? '0 0 6px rgba(74,222,128,0.4)' : 'none',
-            }}
-          />
-          <span className="text-xs hidden sm:inline" style={{ color: 'var(--muted)' }}>{users.length} watching</span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-8 h-8 rounded-xl flex items-center justify-center font-display text-[11px] font-bold shrink-0"
+            style={{ background: '#172536', color: '#c6a56b', border: '1px solid rgba(198,165,107,0.4)' }}
+          >
+            S&amp;A
+          </div>
+          <div className="hidden sm:block min-w-0">
+            <div className="font-display font-semibold text-sm leading-tight truncate" style={{ color: 'var(--text)' }}>
+              {coupleData.cinemaName || "Saddiq & Addaulat's Cinema"}
+            </div>
+            <div className="text-[10px] flex items-center gap-1.5" style={{ color: 'var(--muted)' }}>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--green)' : 'var(--red)' }} />
+              <span>{users.length} watching · {roomId}</span>
+            </div>
+          </div>
+          <span className="sm:hidden room-code text-[10px] truncate max-w-[92px]">{roomId}</span>
         </div>
-        <div className="flex items-center gap-1.5">
+
+        <div className="flex items-center gap-1.5 overflow-x-auto">
           <button
-            onClick={copyLink}
-            className="text-xs interactive px-2.5 py-1.5 rounded-lg font-medium transition-all"
-            style={copied ? { color: 'var(--green)', border: '1px solid rgba(74,222,128,0.3)', background: 'rgba(74,222,128,0.08)' } : { color: 'var(--cyan)', border: '1px solid var(--border)' }}
+            onClick={() => setShowSource(true)}
+            className="text-xs px-3 py-1.5 rounded-full font-semibold shrink-0"
+            style={{ background: 'var(--gold)', color: '#172536' }}
+          >
+            🎬 Watch
+          </button>
+
+          <button
+            onClick={toggleReady}
+            title="Both tap Ready to dim the lights & start together"
+            className="text-xs px-2.5 py-1.5 rounded-full font-semibold shrink-0 transition-colors"
+            style={{
+              background: isReady ? 'var(--burgundy)' : 'var(--elevated)',
+              color: isReady ? '#fffdfc' : 'var(--gold)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            🍿 {readyNames.length > 0 ? `${readyNames.length}/2` : 'Ready'}
+          </button>
+
+          <button
+            onMouseDown={startHoldHand}
+            onMouseUp={endHoldHand}
+            onMouseLeave={endHoldHand}
+            onTouchStart={(e) => { e.preventDefault(); startHoldHand() }}
+            onTouchEnd={(e) => { e.preventDefault(); endHoldHand() }}
+            title="Press & hold together to hold hands across the miles"
+            className="text-xs px-2.5 py-1.5 rounded-full shrink-0 select-none transition-all"
+            style={{
+              background: isHoldingHand ? 'var(--burgundy)' : 'var(--elevated)',
+              color: isHoldingHand ? '#fffdfc' : 'var(--rose)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            🫶
+          </button>
+
+          <button
+            onClick={openPolaroidModal}
+            title="Snap Polaroid Memory"
+            className="text-xs px-2 py-1.5 rounded-full shrink-0"
+            style={{ color: 'var(--gold)', border: '1px solid var(--border)' }}
+          >
+            📸
+          </button>
+
+          <button
+            onClick={() => setShowSleepPicker(true)}
+            title="Starlight Sleep Mode"
+            className="text-xs px-2 py-1.5 rounded-full shrink-0"
+            style={{ color: 'var(--rose)', border: '1px solid var(--border)' }}
+          >
+            🌙
+          </button>
+
+          <button
+            onClick={triggerIntermission}
+            title="Snack Break / Intermission"
+            className="text-xs px-2 py-1.5 rounded-full shrink-0 hidden sm:inline-flex"
+            style={{
+              color: intermission?.active ? 'var(--gold)' : 'var(--muted)',
+              border: '1px solid var(--border)',
+              background: intermission?.active ? 'var(--gold-glow)' : 'transparent',
+            }}
+          >
+            🍿 Break
+          </button>
+
+          {isHost && (
+            <button
+              onClick={toggleControlMode}
+              title={controlMode === 'shared' ? 'Shared playback control' : 'Host-only playback control'}
+              className="text-[11px] px-2.5 py-1.5 rounded-full hidden lg:inline-flex items-center gap-1 shrink-0"
+              style={{ color: controlMode === 'host' ? 'var(--gold)' : 'var(--muted)', border: '1px solid var(--border)' }}
+            >
+              {controlMode === 'host' ? '🔒 Host' : '🤝 Shared'}
+            </button>
+          )}
+
+          <button
+            onClick={() => setShowTicketModal(true)}
+            title="Generate & Share VIP Screening Ticket"
+            className="text-xs px-3 py-1.5 rounded-full font-semibold shrink-0"
+            style={{ background: 'var(--burgundy)', color: '#fffdfc', border: '1px solid rgba(198,165,107,0.35)' }}
+          >
+            🎟 Ticket
+          </button>
+
+          <button
+            onClick={copyOrShareLink}
+            className="text-xs px-3 py-1.5 rounded-full font-medium shrink-0"
+            style={
+              copied
+                ? { color: 'var(--green)', border: '1px solid rgba(74,222,128,0.35)', background: 'rgba(74,222,128,0.08)' }
+                : { color: 'var(--rose)', border: '1px solid var(--border)' }
+            }
           >
             {copied ? 'Copied ✓' : '🔗 Invite'}
           </button>
+
           <button
-            onClick={() => setShowBrowser(true)}
-            className="text-xs interactive px-2.5 py-1.5 rounded-lg"
-            style={{ color: 'var(--muted)', border: '1px solid var(--border)' }}
+            onClick={toggleQuickTheme}
+            title="Toggle Midnight / Ivory"
+            className="text-xs px-2.5 py-1.5 rounded-full hidden sm:inline-flex shrink-0"
+            style={{ color: 'var(--gold)', border: '1px solid var(--border)' }}
           >
-            🎬
+            {theme === 'our-ivory' ? '🌙' : '🕯'}
           </button>
-          <PinnedMoments
-            roomId={roomId || ''}
-            getCurrentTime={() => (document.querySelector('video') as HTMLVideoElement)?.currentTime ?? 0}
-            onSeek={(t) => { const v = document.querySelector('video') as HTMLVideoElement; if (v) v.currentTime = t }}
-          />
-          <VideoQueue />
-          <ThemeSwitcher userPlan={plan.tier} />
+
+          <div className="hidden xl:flex items-center gap-1.5">
+            <PinnedMoments
+              roomId={roomId || ''}
+              getCurrentTime={() => (document.querySelector('video') as HTMLVideoElement)?.currentTime ?? 0}
+              onSeek={(t) => { const v = document.querySelector('video') as HTMLVideoElement; if (v) v.currentTime = t }}
+            />
+            <VideoQueue />
+            <ThemeSwitcher userPlan={plan.tier} />
+          </div>
+
+          <button onClick={toggleChat} className="text-xs hidden md:block px-2 shrink-0" style={{ color: 'var(--muted)' }}>
+            {isChatOpen ? 'Hide Panel' : 'Panel'}
+          </button>
+
           <button
-            onClick={() => { toggleChat(); setDrawerOpen(o => !o) }}
-            className="text-xs interactive px-2.5 py-1.5 rounded-lg md:hidden"
-            style={{ color: 'var(--muted)', border: '1px solid var(--border)' }}
+            onClick={leave}
+            className="text-xs px-2.5 py-1.5 rounded-full shrink-0"
+            style={{ color: 'var(--red)', border: '1px solid rgba(248,113,113,0.28)' }}
           >
-            💬
+            Leave
           </button>
-          <button onClick={toggleChat} className="text-xs interactive hidden md:block" style={{ color: 'var(--muted)' }}>
-            {isChatOpen ? 'Hide Chat' : 'Chat'}
-          </button>
-          <button onClick={leave} className="text-xs interactive px-2.5 py-1.5 rounded-lg" style={{ color: 'var(--red)', border: '1px solid rgba(255,96,96,0.2)' }}>Leave</button>
         </div>
       </header>
 
-      {/* Knock notifications for host */}
       <KnockNotification roomId={roomId || ''} isHost={isHost} />
 
-      {/* Incoming file modal */}
       {incomingFile && (
         <IncomingFileModal
           fileName={incomingFile.fileName}
           fileSize={incomingFile.fileSize}
-          fromName={users.find(u => u.id === incomingFile.fromId)?.name ?? 'Partner'}
+          fromName={users.find((u) => u.id === incomingFile.fromId)?.name ?? 'Partner'}
           progress={receivingProgress}
           isReceiving={receivingProgress > 0}
           onAccept={() => acceptFile(incomingFile.fromId)}
@@ -203,83 +436,146 @@ export default function WatchRoom() {
         />
       )}
 
-      {/* Main content */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Video area */}
-        <div className="flex-1 relative">
-          <VideoPlayer />
-          {users.length < 2 && isConnected && !videoUrl && (
-            <WaitingOverlay onCopyLink={copyLink} />
-          )}
+      {/* Main Responsive Layout */}
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        {/* Video Theater (always dark midnight cinema interior) */}
+        <div className="relative w-full aspect-video md:aspect-auto md:flex-1 md:h-full shrink-0 bg-[#0d1623] overflow-hidden">
+          <VideoPlayer
+            onOpenSource={() => setShowSource(true)}
+            onStopStream={() => stopHosting(true)}
+            onStartLocalStream={(file, vidEl) => {
+              startLocalFileStream(file, vidEl)
+            }}
+          />
+
+          <LightsDimOverlay
+            onComplete={() => {
+              const vid = document.querySelector('.video-container video') as HTMLVideoElement | null
+              if (vid && vid.paused) {
+                vid.play().catch(() => {})
+              }
+            }}
+          />
+          <HoldHandOverlay />
+          <TouchpointOverlay />
+          <IntermissionOverlay />
+          <PokeOverlay />
           <CountdownOverlay />
           <SyncToast />
           <EmojiReaction />
+          <SleepModeOverlay showPicker={showSleepPicker} onClosePicker={() => setShowSleepPicker(false)} />
 
-          {/* Face cam + file share — bottom bar */}
-          <div className="absolute bottom-4 left-4 right-4 z-10 flex items-end gap-2">
-            <FaceCamBar
-              roomId={roomId || ''}
-              userName={userName}
-              canFaceCam={plan.canFaceCam}
-            />
-            <div className="ml-auto">
-              <FileShareButton
-                onFileSelected={(file) => offerFile(file)}
-                isTransferring={isTransferring}
-                progress={sendProgress}
-              />
+          <FaceCamBar
+            roomId={roomId || ''}
+            userName={userName}
+            canFaceCam={plan.canFaceCam}
+          />
+        </div>
+
+        {/* Right / Bottom Panel */}
+        <aside
+          className={`flex-1 md:flex-none md:w-[370px] flex flex-col overflow-hidden min-h-0 ${
+            isChatOpen ? 'flex' : 'flex md:hidden'
+          }`}
+          style={{ borderLeft: '1px solid var(--border)', borderTop: '1px solid var(--border)' }}
+        >
+          <div className="flex gap-1.5 px-3 py-2 shrink-0 glass-strong" style={{ borderBottom: '1px solid var(--border)' }}>
+            <button
+              onClick={() => setPanelTab('chat')}
+              className="flex-1 py-1.5 rounded-full text-xs font-semibold transition-all"
+              style={
+                panelTab === 'chat'
+                  ? { background: 'var(--elevated)', color: 'var(--gold)', border: '1px solid var(--gold-border)' }
+                  : { color: 'var(--muted)', border: '1px solid transparent' }
+              }
+            >
+              💬 Chat
+            </button>
+            <button
+              onClick={() => setPanelTab('couple')}
+              className="flex-1 py-1.5 rounded-full text-xs font-semibold transition-all"
+              style={
+                panelTab === 'couple'
+                  ? { background: 'var(--elevated)', color: 'var(--gold)', border: '1px solid var(--gold-border)' }
+                  : { color: 'var(--muted)', border: '1px solid transparent' }
+              }
+            >
+              💛 Our Story ({coupleData.watchlist.length})
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-hidden min-h-0">
+            {panelTab === 'chat' ? (
+              <ChatSidebar />
+            ) : (
+              <CoupleSpace onOpenSource={() => setShowSource(true)} onOpenTicket={() => setShowTicketModal(true)} />
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Polaroid Memory Modal */}
+      {showMemoryModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(23,37,54,0.84)', backdropFilter: 'blur(10px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowMemoryModal(false) }}
+        >
+          <div className="paper-keepsake rounded-2xl max-w-sm w-full p-5 space-y-3 anim-scale-in">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#762f46' }}>
+                📸 SAVE POLAROID MEMORY
+              </span>
+              <button onClick={() => setShowMemoryModal(false)} className="text-sm" style={{ color: '#68656b' }}>✕</button>
             </div>
+            {memorySnap && (
+              <img src={memorySnap} alt="Scene capture" className="w-full h-36 object-cover rounded-xl" />
+            )}
+            <input
+              className="w-full rounded-xl px-3.5 py-2 text-xs outline-none"
+              style={{ background: '#f1e9dc', color: '#28282c', border: '1px solid rgba(40,40,44,0.12)' }}
+              placeholder="Movie title..."
+              value={memoryMovie}
+              onChange={(e) => setMemoryMovie(e.target.value)}
+            />
+            <textarea
+              rows={2}
+              className="w-full rounded-xl px-3.5 py-2 text-sm outline-none resize-none"
+              style={{ background: '#f1e9dc', color: '#28282c', border: '1px solid rgba(40,40,44,0.12)' }}
+              placeholder="Write a memory note for Addaulat & Saddiq..."
+              value={memoryCaption}
+              onChange={(e) => setMemoryCaption(e.target.value)}
+              autoFocus
+            />
+            <button onClick={savePolaroidMemory} className="btn-burgundy w-full py-2.5 text-xs">
+              Save to Our Story 💛
+            </button>
           </div>
         </div>
+      )}
 
-        {/* Desktop chat sidebar */}
-        {isChatOpen && (
-          <div className="w-[340px] shrink-0 hidden md:flex">
-            <ChatSidebar />
-          </div>
-        )}
-      </div>
+      {showSource && (
+        <SourceModal
+          onClose={() => setShowSource(false)}
+          onStartScreenShare={startScreenShare}
+          onOpenBrowser={() => setShowBrowser(true)}
+          streamError={streamError}
+        />
+      )}
 
-      {/* Mobile chat drawer — swipe-enabled */}
-      <div
-        className="md:hidden fixed inset-x-0 bottom-0 z-30 flex flex-col"
-        style={{
-          background: 'rgba(14,17,23,0.96)',
-          backdropFilter: 'blur(16px)',
-          borderTop: '1px solid rgba(240,192,96,0.15)',
-          borderRadius: '20px 20px 0 0',
-          maxHeight: '80vh',
-          transform: drawerOpen ? 'translateY(0)' : 'translateY(calc(100% - 52px))',
-          transition: 'transform 0.4s cubic-bezier(0.16,1,0.3,1)',
-        }}
-        onTouchStart={e => { drawerTouchStart.current = e.touches[0].clientY }}
-        onTouchEnd={e => {
-          const delta = e.changedTouches[0].clientY - drawerTouchStart.current
-          if (delta > 60) setDrawerOpen(false)
-          else if (delta < -30) setDrawerOpen(true)
-        }}
-      >
-        {/* Drawer handle */}
-        <div className="flex justify-center py-3 shrink-0 cursor-pointer" onClick={() => setDrawerOpen(o => !o)}>
-          <div className="w-10 h-1 rounded-full" style={{ background: 'rgba(255,255,255,0.15)' }} />
-        </div>
-        <div className="flex-1 overflow-hidden">
-          <ChatSidebar />
-        </div>
-      </div>
+      {showTicketModal && (
+        <TicketGeneratorModal
+          roomId={roomId || 'OUR-CINEMA'}
+          onClose={() => setShowTicketModal(false)}
+        />
+      )}
 
-      {/* Movie browser modal */}
       {showBrowser && <MovieBrowser onClose={() => setShowBrowser(false)} />}
 
-      {/* Session warning banner */}
-      {showWarning && !sessionEnded && <UpgradeWarningBanner onDismiss={dismissWarning} />}
-
-      {/* Session ended overlay */}
-      {sessionEnded && <SessionEndedOverlay />}
+      {!plan.isPersonalMode && showWarning && !sessionEnded && (
+        <UpgradeWarningBanner onDismiss={dismissWarning} />
+      )}
+      {!plan.isPersonalMode && sessionEnded && <SessionEndedOverlay />}
     </div>
   )
-}
-
-function isYouTube(url: string) {
-  return /youtube\.com|youtu\.be/i.test(url)
 }

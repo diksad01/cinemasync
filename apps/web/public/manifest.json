@@ -1,11 +1,11 @@
 {
-  "name": "SomniWatch",
-  "short_name": "SomniWatch",
-  "description": "Watch movies together in perfect sync",
+  "name": "Our Cinema — Saddiq & Addaulat",
+  "short_name": "Our Cinema",
+  "description": "Private couple cinema for Saddiq & Addaulat — watch together across the miles",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#06080f",
-  "theme_color": "#f0c060",
+  "background_color": "#172536",
+  "theme_color": "#172536",
   "orientation": "portrait",
   "icons": [
     { "src": "/assets/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" },

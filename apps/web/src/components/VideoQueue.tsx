@@ -10,7 +10,7 @@ export default function VideoQueue() {
   const addUrl = () => {
     const url = urlInput.trim()
     if (!url) return
-    const type = /youtube\.com|youtu\.be/i.test(url) ? 'iframe' : 'direct'
+    const type = /youtube\.com|youtu\.be/i.test(url) ? 'youtube' : 'direct'
     const title = url.length > 50 ? url.slice(0, 47) + '...' : url
     addToQueue({ url, title, type })
     // Sync queue to room

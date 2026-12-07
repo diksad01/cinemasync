@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import axios from 'axios'
+import { api } from '@/lib/api'
 import { useStore } from '@/store'
 
 interface Plan {
@@ -90,7 +90,7 @@ export default function Pricing() {
     setLoading(true)
     setError('')
     try {
-      const { data } = await axios.post('/api/payment/initialize', {
+      const { data } = await api.post('/api/payment/initialize', {
         email: finalEmail,
         planId,
         userName: userName || '',

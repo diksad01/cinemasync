@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react'
 import { getSocket } from '@/hooks/useSocket'
+import { useStore } from '@/store'
 
 export default function TypingIndicator() {
   const [typer, setTyper] = useState<string | null>(null)
+  const socketVersion = useStore((s) => s.socketVersion)
 
   useEffect(() => {
     const socket = getSocket()
@@ -24,7 +26,7 @@ export default function TypingIndicator() {
       socket.off('typing', onTyping)
       clearTimeout(timeout)
     }
-  }, [])
+  }, [socketVersion])
 
   if (!typer) return null
 

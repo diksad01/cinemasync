@@ -5,3 +5,5 @@ node_modules/
 windsurf_deployment.yaml
 _old_backup/
 somniwatch/
+apps/server/data/
+.firebase/

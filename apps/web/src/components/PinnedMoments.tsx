@@ -30,7 +30,7 @@ export default function PinnedMoments({ roomId, getCurrentTime, onSeek }: Pinned
   const [pinning, setPinning] = useState(false)
   const [note, setNote] = useState('')
   const [moments, setMoments] = useState<PinnedMoment[]>([])
-  const { addMessage } = useStore()
+  const { addMessage, socketVersion } = useStore()
 
   const socket = getSocket()
 
@@ -50,7 +50,7 @@ export default function PinnedMoments({ roomId, getCurrentTime, onSeek }: Pinned
       socket.off('moment_pinned')
       socket.off('pins_list')
     }
-  }, [socket])
+  }, [socket, socketVersion])
 
   useEffect(() => {
     if (open && socket) socket.emit('get_pins', { roomId })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import axios from 'axios'
+import { api } from '@/lib/api'
 
 export default function PaymentSuccess() {
   const [params] = useSearchParams()
@@ -10,7 +10,7 @@ export default function PaymentSuccess() {
 
   useEffect(() => {
     if (!reference) { setStatus('failed'); return }
-    axios.get(`/api/payment/verify/${reference}`)
+    api.get(`/api/payment/verify/${reference}`)
       .then(({ data }) => {
         if (data.status === 'success') {
           setStatus('success')

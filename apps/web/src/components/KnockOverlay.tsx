@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { getSocket } from '@/hooks/useSocket'
+import { useStore } from '@/store'
 
 interface KnockRequest {
   fromId: string
@@ -13,6 +14,7 @@ interface KnockOverlayProps {
 
 export function KnockNotification({ roomId, isHost }: KnockOverlayProps) {
   const [requests, setRequests] = useState<KnockRequest[]>([])
+  const socketVersion = useStore((s) => s.socketVersion)
   const socket = getSocket()
 
   useEffect(() => {
@@ -26,7 +28,7 @@ export function KnockNotification({ roomId, isHost }: KnockOverlayProps) {
 
     socket.on('knock_request', handler)
     return () => { socket.off('knock_request', handler) }
-  }, [socket, isHost])
+  }, [socket, isHost, socketVersion])
 
   const respond = (toId: string, accepted: boolean) => {
     const socket = getSocket()
@@ -84,6 +86,7 @@ interface WaitingScreenProps {
 
 export function KnockWaitingScreen({ roomId, userName, onAccepted, onDeclined }: WaitingScreenProps) {
   const [status, setStatus] = useState<'waiting' | 'declined' | 'expired'>('waiting')
+  const socketVersion = useStore((s) => s.socketVersion)
   const socket = getSocket()
 
   useEffect(() => {
@@ -100,7 +103,7 @@ export function KnockWaitingScreen({ roomId, userName, onAccepted, onDeclined }:
       socket.off('knock_declined')
       socket.off('knock_expired')
     }
-  }, [socket])
+  }, [socket, socketVersion])
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'var(--bg)' }}>

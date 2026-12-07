@@ -1,18 +1,28 @@
 {
   "manifest_version": 3,
   "name": "SomniWatch — Watch Together",
-  "description": "Sync videos with your partner in real time. Chat sidebar on YouTube.",
-  "version": "2.0.0",
-  "permissions": ["storage", "activeTab", "tabs"],
+  "description": "Sync Amazon Prime, Netflix, YouTube, Tubi, or any HTML5 video with FaceCam, Voice, and Chat.",
+  "version": "3.0.0",
+  "permissions": ["storage", "activeTab", "tabs", "scripting"],
+  "optional_host_permissions": ["<all_urls>"],
   "host_permissions": [
     "*://*.youtube.com/*",
-    "*://*.dailymotion.com/*",
+    "*://*.netflix.com/*",
+    "*://*.primevideo.com/*",
+    "*://*.amazon.com/gp/video/*",
+    "*://*.amazon.co.uk/gp/video/*",
+    "*://*.amazon.ca/gp/video/*",
+    "*://*.amazon.de/gp/video/*",
+    "*://*.tubitv.com/*",
+    "*://*.disneyplus.com/*",
+    "*://*.max.com/*",
+    "*://*.hbomax.com/*",
+    "*://*.hulu.com/*",
+    "*://*.crunchyroll.com/*",
+    "*://*.plex.tv/*",
     "*://*.vimeo.com/*",
     "*://*.twitch.tv/*",
-    "*://*.netflix.com/*",
-    "*://*.disneyplus.com/*",
-    "*://*.hbomax.com/*",
-    "*://*.primevideo.com/*"
+    "*://*.dailymotion.com/*"
   ],
   "background": {
     "service_worker": "src/background/index.ts",
@@ -25,16 +35,31 @@
     {
       "matches": [
         "*://*.youtube.com/*",
-        "*://*.dailymotion.com/*",
+        "*://*.netflix.com/*",
+        "*://*.primevideo.com/*",
+        "*://*.amazon.com/gp/video/*",
+        "*://*.amazon.co.uk/gp/video/*",
+        "*://*.amazon.ca/gp/video/*",
+        "*://*.amazon.de/gp/video/*",
+        "*://*.tubitv.com/*",
+        "*://*.disneyplus.com/*",
+        "*://*.max.com/*",
+        "*://*.hbomax.com/*",
+        "*://*.hulu.com/*",
+        "*://*.crunchyroll.com/*",
+        "*://*.plex.tv/*",
         "*://*.vimeo.com/*",
         "*://*.twitch.tv/*",
-        "*://*.netflix.com/*",
-        "*://*.disneyplus.com/*",
-        "*://*.hbomax.com/*",
-        "*://*.primevideo.com/*"
+        "*://*.dailymotion.com/*"
       ],
       "js": ["src/content/index.tsx"],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["netflix-bridge.js"],
+      "matches": ["*://*.netflix.com/*"]
     }
   ],
   "icons": {

@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react'
 import { getSocket } from '@/hooks/useSocket'
+import { useStore } from '@/store'
 
 export default function CountdownOverlay() {
   const [count, setCount] = useState<number | null>(null)
   const [key, setKey] = useState(0)
+  const socketVersion = useStore((s) => s.socketVersion)
 
   useEffect(() => {
     const socket = getSocket()
@@ -16,7 +18,7 @@ export default function CountdownOverlay() {
 
     socket.on('countdown_start', handle)
     return () => { socket.off('countdown_start', handle) }
-  }, [])
+  }, [socketVersion])
 
   useEffect(() => {
     if (count === null) return

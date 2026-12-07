@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import axios from 'axios'
+import { api } from '@/lib/api'
 import { getSocket } from '@/hooks/useSocket'
 import { useStore } from '@/store'
 import { useWatchHistory, type HistoryItem } from '@/hooks/useWatchHistory'
@@ -87,7 +87,7 @@ function MovieDetail({ movie, onPlay, onBack }: { movie: OmdbMovie; onPlay: (url
     setArchiveStatus('searching')
     setFinding(true)
     try {
-      const { data } = await axios.get(`/api/archive/find?title=${encodeURIComponent(movie.title)}&year=${movie.year}`)
+      const { data } = await api.get(`/api/archive/find?title=${encodeURIComponent(movie.title)}&year=${movie.year}`)
       if (data.found) {
         setArchiveUrl(data.archiveUrl)
         setArchiveStatus('found')
@@ -207,7 +207,7 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
     setSelected(null)
     setLoading(true)
     try {
-      const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(pill.q)}`)
+      const { data } = await api.get(`/api/omdb/search?q=${encodeURIComponent(pill.q)}`)
       if (data.results?.length) {
         setResults(data.results)
       } else {
@@ -224,11 +224,11 @@ export default function MovieBrowser({ onClose }: MovieBrowserProps) {
     setLoading(true)
     setSelected(null)
     try {
-      const { data } = await axios.get(`/api/omdb/search?q=${encodeURIComponent(q)}`)
+      const { data } = await api.get(`/api/omdb/search?q=${encodeURIComponent(q)}`)
       if (data.results?.length) {
         setResults(data.results)
       } else {
-        const { data: archiveData } = await axios.get(`/api/search?q=${encodeURIComponent(q)}`)
+        const { data: archiveData } = await api.get(`/api/search?q=${encodeURIComponent(q)}`)
         setResults(archiveData.map((d: any) => ({ ...d, source: 'archive' } as ArchiveMovie)))
       }
     } catch {

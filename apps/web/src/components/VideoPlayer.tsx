@@ -1,41 +1,177 @@
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, useMemo } from 'react'
+import Hls from 'hls.js'
+import { apiUrl } from '@/lib/api'
 import { useStore } from '@/store'
+import { getSocket } from '@/hooks/useSocket'
 import { useVideoSync } from '@/hooks/useVideoSync'
+import { parseSrtToVtt, shiftVttTimestamps, createVttBlobUrl } from '@/lib/subtitles'
+import YouTubePlayer from './YouTubePlayer'
 
 function isYouTubeUrl(url: string) {
-  return /youtube\.com\/watch|youtu\.be\//i.test(url)
+  return /youtube\.com\/watch|youtube\.com\/embed|youtube\.com\/shorts|youtu\.be\//i.test(url)
 }
 
 function extractYouTubeId(url: string) {
-  const m = url.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/)
+  const m = url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/)
   return m ? m[1] : null
+}
+
+function isHlsUrl(url: string) {
+  return /\.m3u8(\?|$|#)/i.test(url)
 }
 
 function isVimeoUrl(url: string) {
   return /vimeo\.com\/\d+/i.test(url)
 }
 
-export default function VideoPlayer() {
+interface VideoPlayerProps {
+  onOpenSource?: () => void
+  onStopStream?: () => void
+  onStartLocalStream?: (file: File, videoEl: HTMLVideoElement) => void
+}
+
+export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalStream }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const { videoUrl, videoType } = useStore()
+  const liveVideoRef = useRef<HTMLVideoElement>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const subInputRef = useRef<HTMLInputElement>(null)
+  const dualFileInputRef = useRef<HTMLInputElement>(null)
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>()
+
+  const {
+    videoUrl,
+    videoType,
+    activeStream,
+    remoteCinemaStream,
+    localCinemaStream,
+    movieVolume,
+    setMovieVolume,
+    autoDuck,
+    isPartnerSpeaking,
+    bufferingUsers,
+    subtitle,
+    setSubtitle,
+    localFileRequest,
+    setLocalFileRequest,
+  } = useStore()
+
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [volume, setVolume] = useState(1)
   const [showControls, setShowControls] = useState(true)
-  const hideTimer = useRef<ReturnType<typeof setTimeout>>()
+  const [showSubMenu, setShowSubMenu] = useState(false)
+  const [ambilightColor, setAmbilightColor] = useState<string>('rgba(240, 192, 96, 0.14)')
+  const [needsStreamTap, setNeedsStreamTap] = useState(false)
+  const [dualLocalUrl, setDualLocalUrl] = useState<string | null>(null)
+  const [dualFileName, setDualFileName] = useState<string>('')
 
-  useVideoSync(videoRef)
+  const isLocalHostStreaming = activeStream?.mode === 'local' && !!localCinemaStream
+  const isViewerLiveStream = !!remoteCinemaStream && !localCinemaStream
+  const isScreenHostPreview = activeStream?.mode === 'screen' && !!localCinemaStream
+  const isLiveWebRTC = isViewerLiveStream || isScreenHostPreview
 
-  const isIframe = videoType === 'iframe' || (videoUrl && (isYouTubeUrl(videoUrl) || isVimeoUrl(videoUrl)))
+  // Sync HTML5 video for direct/HLS/dual_local/local-host playback
+  useVideoSync(videoRef, !isLiveWebRTC && videoType !== 'youtube' && videoType !== 'iframe')
 
-  // Auto-hide controls after 3s
-  const resetHideTimer = () => {
-    setShowControls(true)
-    clearTimeout(hideTimer.current)
-    hideTimer.current = setTimeout(() => setShowControls(false), 3000)
-  }
+  // Handle host starting live local file stream when localFileRequest is queued
+  useEffect(() => {
+    if (!localFileRequest || !videoRef.current || !onStartLocalStream) return
+    const file = localFileRequest
+    setLocalFileRequest(null)
+    onStartLocalStream(file, videoRef.current)
+  }, [localFileRequest, onStartLocalStream, setLocalFileRequest])
 
+  // Clear dual local blob when videoUrl changes away from dual_local
+  useEffect(() => {
+    if (videoType !== 'dual_local' && dualLocalUrl) {
+      URL.revokeObjectURL(dualLocalUrl)
+      setDualLocalUrl(null)
+      setDualFileName('')
+    }
+  }, [videoType, videoUrl])
+
+  // Attach live WebRTC stream (viewer or screen-share host preview)
+  useEffect(() => {
+    const vid = liveVideoRef.current
+    const stream = isViewerLiveStream ? remoteCinemaStream : isScreenHostPreview ? localCinemaStream : null
+    if (!vid || !stream) return
+
+    vid.srcObject = stream
+    vid.playsInline = true
+    if (isScreenHostPreview) {
+      vid.muted = true // avoid host audio echo
+      vid.play().catch(() => {})
+      setNeedsStreamTap(false)
+    } else {
+      vid.muted = false
+      const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
+      vid.volume = Math.max(0, Math.min(1, eff))
+      vid.play()
+        .then(() => setNeedsStreamTap(false))
+        .catch(() => setNeedsStreamTap(true))
+    }
+  }, [isViewerLiveStream, isScreenHostPreview, remoteCinemaStream, localCinemaStream])
+
+  // Update live viewer volume + auto-ducking
+  useEffect(() => {
+    if (!liveVideoRef.current || !isViewerLiveStream) return
+    const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
+    liveVideoRef.current.volume = Math.max(0, Math.min(1, eff))
+  }, [movieVolume, isPartnerSpeaking, autoDuck, isViewerLiveStream])
+
+  // Determine source URL for direct/HLS/dual_local
+  const effectiveDirectUrl = useMemo(() => {
+    if (isLocalHostStreaming) return null // already assigned as blob URL by useCinemaStream
+    if (videoType === 'dual_local') return dualLocalUrl
+    if (!videoUrl) return null
+    if (videoUrl.startsWith('/')) return apiUrl(videoUrl)
+    if (videoUrl.startsWith('blob:')) return videoUrl
+    // Don't double-proxy HLS manifests unless needed
+    if (isHlsUrl(videoUrl)) return videoUrl
+    return apiUrl(`/api/proxy?url=${encodeURIComponent(videoUrl)}`)
+  }, [videoUrl, videoType, dualLocalUrl, isLocalHostStreaming])
+
+  // Attach HLS or direct source
+  useEffect(() => {
+    const vid = videoRef.current
+    if (!vid || isLiveWebRTC || isLocalHostStreaming) return
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy()
+      hlsRef.current = null
+    }
+
+    if (!effectiveDirectUrl) {
+      if (videoType !== 'dual_local') {
+        vid.removeAttribute('src')
+      }
+      return
+    }
+
+    if (videoUrl && isHlsUrl(videoUrl)) {
+      if (vid.canPlayType('application/vnd.apple.mpegurl')) {
+        vid.src = effectiveDirectUrl
+      } else if (Hls.isSupported()) {
+        const hls = new Hls({ enableWorker: true, lowLatencyMode: false })
+        hls.loadSource(effectiveDirectUrl)
+        hls.attachMedia(vid)
+        hlsRef.current = hls
+      } else {
+        vid.src = effectiveDirectUrl
+      }
+    } else {
+      vid.src = effectiveDirectUrl
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+    }
+  }, [effectiveDirectUrl, videoUrl, isLiveWebRTC, isLocalHostStreaming, videoType])
+
+  // Track video playback events
   useEffect(() => {
     const vid = videoRef.current
     if (!vid) return
@@ -55,7 +191,65 @@ export default function VideoPlayer() {
       vid.removeEventListener('play', onPlay)
       vid.removeEventListener('pause', onPause)
     }
-  }, [videoUrl])
+  }, [videoUrl, effectiveDirectUrl, isLocalHostStreaming])
+
+  // Subtle Ambilight sampling
+  useEffect(() => {
+    const targetVid = isLiveWebRTC ? liveVideoRef.current : videoRef.current
+    if (!targetVid) return
+    const canvas = document.createElement('canvas')
+    canvas.width = 8
+    canvas.height = 8
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+
+    const id = setInterval(() => {
+      if (targetVid.readyState < 2 || targetVid.paused) return
+      try {
+        ctx.drawImage(targetVid, 0, 0, 8, 8)
+        const data = ctx.getImageData(0, 0, 8, 8).data
+        let r = 0, g = 0, b = 0, count = 0
+        for (let i = 0; i < data.length; i += 4) {
+          r += data[i]; g += data[i + 1]; b += data[i + 2]; count++
+        }
+        r = Math.round(r / count)
+        g = Math.round(g / count)
+        b = Math.round(b / count)
+        setAmbilightColor(`rgba(${r}, ${g}, ${b}, 0.28)`)
+      } catch {
+        // Cross-origin frame — keep default gold glow
+      }
+    }, 600)
+
+    return () => clearInterval(id)
+  }, [isLiveWebRTC, effectiveDirectUrl, isLocalHostStreaming])
+
+  // Build shifted VTT blob URL for subtitles
+  const subtitleUrl = useMemo(() => {
+    if (!subtitle?.enabled || !subtitle.rawVtt) return null
+    const shifted = shiftVttTimestamps(subtitle.rawVtt, subtitle.offset || 0)
+    return createVttBlobUrl(shifted)
+  }, [subtitle?.enabled, subtitle?.rawVtt, subtitle?.offset])
+
+  useEffect(() => {
+    return () => {
+      if (subtitleUrl) URL.revokeObjectURL(subtitleUrl)
+    }
+  }, [subtitleUrl])
+
+  const handleSubtitleUpload = async (file: File) => {
+    const text = await file.text()
+    const vtt = parseSrtToVtt(text)
+    setSubtitle({ name: file.name, rawVtt: vtt, offset: 0, fontSize: 'md', enabled: true })
+    getSocket()?.emit('subtitle_sync', { name: file.name, vttContent: vtt })
+    setShowSubMenu(false)
+  }
+
+  const resetHideTimer = () => {
+    setShowControls(true)
+    clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(() => setShowControls(false), 3000)
+  }
 
   const togglePlay = () => {
     const vid = videoRef.current
@@ -69,48 +263,146 @@ export default function VideoPlayer() {
     vid.currentTime = parseFloat(e.target.value)
   }
 
-  const changeVolume = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = parseFloat(e.target.value)
-    setVolume(v)
-    if (videoRef.current) videoRef.current.volume = v
-  }
-
   const fullscreen = () => {
     const el = document.querySelector('.video-container') as HTMLElement
-    if (el) el.requestFullscreen?.()
+    if (el?.requestFullscreen) el.requestFullscreen().catch(() => {})
+    else if ((videoRef.current as any)?.webkitEnterFullscreen) (videoRef.current as any).webkitEnterFullscreen()
+    else if ((liveVideoRef.current as any)?.webkitEnterFullscreen) (liveVideoRef.current as any).webkitEnterFullscreen()
   }
 
   const fmt = (s: number) => {
-    const m = Math.floor(s / 60)
+    if (!isFinite(s)) return '0:00'
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
     const sec = Math.floor(s % 60)
-    return `${m}:${sec.toString().padStart(2, '0')}`
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
   }
 
+  const bufferingNames = Object.values(bufferingUsers || {})
   const pct = duration ? (currentTime / duration) * 100 : 0
+  const ytId = videoUrl && isYouTubeUrl(videoUrl) ? extractYouTubeId(videoUrl) : null
+  const isGenericIframe = !isLiveWebRTC && !isLocalHostStreaming && !ytId && (videoType === 'iframe' || (!!videoUrl && isVimeoUrl(videoUrl)))
 
-  if (!videoUrl) {
+  const subFontClass = subtitle?.fontSize === 'lg' ? 'text-lg' : subtitle?.fontSize === 'sm' ? 'text-xs' : 'text-sm'
+
+  // Empty state (when not hosting local stream, not viewing live stream, and no videoUrl)
+  if (!videoUrl && !isLiveWebRTC && !isLocalHostStreaming && videoType !== 'dual_local' && videoType !== 'local_host' && !localFileRequest) {
     return (
-      <div className="flex-1 flex items-center justify-center h-full anim-fade-in">
-        <div className="text-center">
-          {/* Shimmer skeleton */}
-          <div className="w-64 h-36 rounded-xl mx-auto mb-6 anim-shimmer" />
-          <p className="font-medium" style={{ color: 'var(--muted)' }}>No video loaded</p>
-          <p className="text-sm mt-1" style={{ color: 'var(--faint)' }}>Waiting for the host to share a video...</p>
+      <div className="flex-1 flex items-center justify-center h-full px-4 anim-fade-in">
+        <div className="text-center max-w-md">
+          <div
+            className="w-20 h-20 rounded-2xl mx-auto mb-5 flex items-center justify-center text-4xl"
+            style={{ background: 'var(--gold-glow)', border: '1px solid var(--gold-border)' }}
+          >
+            🎬
+          </div>
+          <p className="font-semibold text-base mb-1" style={{ color: 'var(--text)' }}>Ready for Movie Night</p>
+          <p className="text-xs mb-5 leading-relaxed" style={{ color: 'var(--muted)' }}>
+            Share your laptop screen, stream a downloaded movie instantly, or paste a YouTube / HLS link.
+          </p>
+          {onOpenSource && (
+            <button onClick={onOpenSource} className="btn-primary px-6 py-2.5 text-sm">
+              + Choose What to Watch
+            </button>
+          )}
         </div>
       </div>
     )
   }
 
-  if (isIframe) {
-    let embedUrl = videoUrl
-    if (isYouTubeUrl(videoUrl)) {
-      const ytId = extractYouTubeId(videoUrl)
-      if (ytId) embedUrl = `https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&origin=${location.origin}`
-    }
+  // Live WebRTC Viewer or Screen-Share Host Preview
+  if (isLiveWebRTC) {
+    return (
+      <div
+        className="video-container flex-1 h-full flex flex-col bg-black relative anim-fade-in overflow-hidden"
+        style={{ boxShadow: `inset 0 0 90px ${ambilightColor}` }}
+        onMouseMove={resetHideTimer}
+        onMouseEnter={() => setShowControls(true)}
+      >
+        <video
+          ref={liveVideoRef}
+          autoPlay
+          playsInline
+          muted={isScreenHostPreview}
+          className="flex-1 w-full h-full object-contain bg-black"
+        />
+
+        {/* LIVE badge */}
+        <div className="absolute top-3 left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass"
+          style={{ border: '1px solid rgba(255,255,255,0.12)' }}
+        >
+          <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: '#ef4444' }} />
+          <span style={{ color: 'var(--text)' }}>
+            {isScreenHostPreview ? `Sharing: ${activeStream?.title || 'Screen'}` : `LIVE · ${activeStream?.hostName || 'Partner'}`}
+          </span>
+        </div>
+
+        {/* iOS Safari Tap-to-Watch & Hear */}
+        {needsStreamTap && (
+          <button
+            onClick={() => {
+              if (liveVideoRef.current) {
+                liveVideoRef.current.muted = false
+                liveVideoRef.current.play().then(() => setNeedsStreamTap(false)).catch(() => {})
+              }
+            }}
+            className="absolute inset-0 m-auto w-64 h-14 rounded-full flex items-center justify-center gap-2 font-bold text-sm shadow-2xl z-20 anim-gold-pulse"
+            style={{ background: 'linear-gradient(135deg, var(--gold), var(--gold-hover))', color: 'var(--bg)' }}
+          >
+            🎬 Tap to Watch & Hear
+          </button>
+        )}
+
+        {/* Controls */}
+        <div
+          className="absolute bottom-0 left-0 right-0 glass px-4 py-3 transition-all duration-300 flex items-center gap-3 z-10"
+          style={{ opacity: showControls ? 1 : 0, pointerEvents: showControls ? 'auto' : 'none' }}
+        >
+          {isScreenHostPreview && onStopStream && (
+            <button
+              onClick={onStopStream}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold"
+              style={{ background: 'rgba(255,96,96,0.18)', color: 'var(--red)', border: '1px solid rgba(255,96,96,0.35)' }}
+            >
+              Stop Sharing
+            </button>
+          )}
+          {!isScreenHostPreview && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs">🔊</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={movieVolume}
+                onChange={(e) => setMovieVolume(parseFloat(e.target.value))}
+                className="w-20 h-1 appearance-none rounded-full cursor-pointer"
+                style={{ background: `linear-gradient(to right, var(--gold) ${movieVolume * 100}%, rgba(255,255,255,0.15) ${movieVolume * 100}%)` }}
+              />
+            </div>
+          )}
+          <button onClick={fullscreen} className="ml-auto text-sm px-2 py-1 rounded interactive" style={{ color: 'var(--text)' }}>⛶</button>
+        </div>
+      </div>
+    )
+  }
+
+  // YouTube IFrame Player API
+  if (ytId) {
+    return (
+      <div className="video-container flex-1 h-full bg-black relative anim-fade-in">
+        <YouTubePlayer videoId={ytId} />
+      </div>
+    )
+  }
+
+  // Generic embed (Archive.org, Vimeo)
+  if (isGenericIframe && videoUrl) {
     return (
       <div className="video-container flex-1 h-full bg-black flex items-center justify-center anim-fade-in">
         <iframe
-          src={embedUrl}
+          src={videoUrl}
           className="w-full h-full"
           allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
           allowFullScreen
@@ -120,27 +412,167 @@ export default function VideoPlayer() {
     )
   }
 
-  const proxyUrl = videoUrl.startsWith('/') ? videoUrl : `/api/proxy?url=${encodeURIComponent(videoUrl)}`
+  // Dual local file picker prompt when partner hasn't selected their matching local file yet
+  if (videoType === 'dual_local' && !dualLocalUrl) {
+    return (
+      <div className="flex-1 flex items-center justify-center h-full px-4 anim-fade-in">
+        <input
+          ref={dualFileInputRef}
+          type="file"
+          accept="video/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) {
+              setDualFileName(f.name)
+              setDualLocalUrl(URL.createObjectURL(f))
+            }
+          }}
+        />
+        <div className="card card-gold p-6 max-w-md text-center">
+          <div className="text-4xl mb-3">📂</div>
+          <h3 className="font-bold text-base mb-1" style={{ color: 'var(--text)' }}>Dual Local Sync Mode</h3>
+          <p className="text-xs mb-4" style={{ color: 'var(--muted)' }}>
+            Select your copy of <span style={{ color: 'var(--gold)' }}>{videoUrl || 'the movie'}</span> from your device. Zero upload — only timestamps sync!
+          </p>
+          <button onClick={() => dualFileInputRef.current?.click()} className="btn-primary px-6 py-2.5 text-sm">
+            Pick Movie File
+          </button>
+        </div>
+      </div>
+    )
+  }
 
+  // Standard HTML5 / HLS / Live-Host-Local <video> player
   return (
     <div
-      className="video-container flex-1 h-full flex flex-col bg-black relative anim-slide-left"
+      className={`video-container flex-1 h-full flex flex-col bg-black relative overflow-hidden ${subFontClass}`}
+      style={{ boxShadow: `inset 0 0 90px ${ambilightColor}` }}
       onMouseMove={resetHideTimer}
       onMouseEnter={() => setShowControls(true)}
       onClick={(e) => {
         if ((e.target as HTMLElement).tagName === 'VIDEO') togglePlay()
       }}
     >
+      <input
+        ref={subInputRef}
+        type="file"
+        accept=".srt,.vtt"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) handleSubtitleUpload(f)
+        }}
+      />
+
       <video
         ref={videoRef}
-        src={proxyUrl}
-        className="flex-1 w-full object-contain bg-black cursor-pointer"
+        className="flex-1 w-full h-full object-contain bg-black cursor-pointer"
         playsInline
-      />
+        crossOrigin={effectiveDirectUrl && (effectiveDirectUrl.includes('/api/proxy') || effectiveDirectUrl.includes('/api/stream')) ? 'anonymous' : undefined}
+      >
+        {subtitleUrl && subtitle?.enabled && (
+          <track key={subtitleUrl} kind="subtitles" src={subtitleUrl} srcLang="en" label={subtitle.name} default />
+        )}
+      </video>
+
+      {/* Live local host badge */}
+      {isLocalHostStreaming && (
+        <div className="absolute top-3 left-3 z-10 flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold glass"
+          style={{ border: '1px solid var(--gold-border)', color: 'var(--gold)' }}
+        >
+          <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: '#4ade80' }} />
+          Streaming Live: {activeStream?.title}
+        </div>
+      )}
+
+      {/* Dual local badge */}
+      {videoType === 'dual_local' && dualFileName && (
+        <div className="absolute top-3 left-3 z-10 px-3 py-1 rounded-full text-[11px] glass"
+          style={{ border: '1px solid var(--border)', color: 'var(--muted)' }}
+        >
+          Local Sync: {dualFileName}
+        </div>
+      )}
+
+      {/* Buffering pill */}
+      {bufferingNames.length > 0 && (
+        <div className="absolute top-3 right-3 z-20 px-3 py-1.5 rounded-full text-xs font-medium glass"
+          style={{ border: '1px solid var(--gold-border)', color: 'var(--gold)' }}
+        >
+          ⏳ Waiting for {bufferingNames.join(', ')} to buffer…
+        </div>
+      )}
+
+      {/* Subtitle menu popover */}
+      {showSubMenu && (
+        <div
+          className="absolute bottom-20 right-4 z-30 w-64 rounded-xl p-3 space-y-2.5 glass-strong shadow-2xl"
+          style={{ border: '1px solid var(--border-medium)' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold" style={{ color: 'var(--gold)' }}>Subtitles (.srt / .vtt)</span>
+            <button onClick={() => setShowSubMenu(false)} className="text-xs" style={{ color: 'var(--muted)' }}>✕</button>
+          </div>
+          <button
+            onClick={() => subInputRef.current?.click()}
+            className="w-full py-1.5 rounded-lg text-xs font-medium interactive"
+            style={{ background: 'var(--gold-glow)', color: 'var(--gold)', border: '1px solid var(--gold-border)' }}
+          >
+            {subtitle ? `Replace (${subtitle.name})` : '+ Load .SRT / .VTT'}
+          </button>
+          {subtitle && (
+            <>
+              <div className="flex items-center justify-between text-xs">
+                <span style={{ color: 'var(--muted)' }}>Show Subtitles</span>
+                <button
+                  onClick={() => setSubtitle({ ...subtitle, enabled: !subtitle.enabled })}
+                  className="px-2 py-0.5 rounded"
+                  style={{ background: subtitle.enabled ? 'var(--gold-glow)' : 'var(--surface)', color: subtitle.enabled ? 'var(--gold)' : 'var(--muted)' }}
+                >
+                  {subtitle.enabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span style={{ color: 'var(--muted)' }}>Timing ({subtitle.offset >= 0 ? '+' : ''}{subtitle.offset.toFixed(2)}s)</span>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => setSubtitle({ ...subtitle, offset: Number((subtitle.offset - 0.25).toFixed(2)) })}
+                    className="px-2 py-0.5 rounded"
+                    style={{ background: 'var(--surface-hover)', color: 'var(--text)' }}
+                  >-0.25s</button>
+                  <button
+                    onClick={() => setSubtitle({ ...subtitle, offset: Number((subtitle.offset + 0.25).toFixed(2)) })}
+                    className="px-2 py-0.5 rounded"
+                    style={{ background: 'var(--surface-hover)', color: 'var(--text)' }}
+                  >+0.25s</button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span style={{ color: 'var(--muted)' }}>Size</span>
+                <div className="flex gap-1">
+                  {(['sm', 'md', 'lg'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      onClick={() => setSubtitle({ ...subtitle, fontSize: sz })}
+                      className="px-2 py-0.5 rounded uppercase"
+                      style={{
+                        background: subtitle.fontSize === sz ? 'var(--gold-glow)' : 'var(--surface-hover)',
+                        color: subtitle.fontSize === sz ? 'var(--gold)' : 'var(--muted)',
+                      }}
+                    >{sz}</button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Glassmorphism controls */}
       <div
-        className="absolute bottom-0 left-0 right-0 glass px-4 pb-3 pt-6 transition-all duration-300 anim-slide-up"
+        className="absolute bottom-0 left-0 right-0 glass px-4 pb-3 pt-6 transition-all duration-300 z-10"
         style={{
           opacity: showControls ? 1 : 0,
           transform: showControls ? 'translateY(0)' : 'translateY(8px)',
@@ -157,57 +589,59 @@ export default function VideoPlayer() {
             value={currentTime}
             onChange={seek}
             className="w-full h-1 cursor-pointer appearance-none rounded-full relative z-10"
-            style={{
-              background: `linear-gradient(to right, var(--gold) ${pct}%, rgba(255,255,255,0.1) ${pct}%)`,
-            }}
-          />
-          {/* Glow dot on progress */}
-          <div
-            className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full z-20 transition-transform duration-200 group-hover/progress:scale-125"
-            style={{
-              left: `${pct}%`,
-              marginLeft: -6,
-              background: 'var(--gold)',
-              boxShadow: '0 0 8px rgba(240,192,96,0.6)',
-              animation: 'progressGlow 2s ease-in-out infinite',
-            }}
+            style={{ background: `linear-gradient(to right, var(--gold) ${pct}%, rgba(255,255,255,0.12) ${pct}%)` }}
           />
         </div>
 
-        <div className="flex items-center gap-4">
-          <button
-            onClick={togglePlay}
-            className="interactive text-white text-lg hover:text-sw-gold"
-            style={{ transition: 'transform 0.15s ease, color 0.15s ease' }}
-          >
+        <div className="flex items-center gap-3">
+          <button onClick={togglePlay} className="interactive text-white text-lg hover:text-sw-gold">
             {playing ? '⏸' : '▶'}
           </button>
 
-          <span className="text-xs font-mono" style={{ color: 'rgba(255,255,255,0.7)' }}>
+          <span className="text-xs font-mono" style={{ color: 'rgba(255,255,255,0.75)' }}>
             {fmt(currentTime)} / {fmt(duration)}
           </span>
 
+          {isLocalHostStreaming && onStopStream && (
+            <button
+              onClick={onStopStream}
+              className="px-2.5 py-1 rounded text-[11px] font-semibold"
+              style={{ background: 'rgba(255,96,96,0.18)', color: 'var(--red)', border: '1px solid rgba(255,96,96,0.35)' }}
+            >
+              Stop Live Stream
+            </button>
+          )}
+
           <div className="flex items-center gap-2 ml-auto">
-            <span className="text-xs" style={{ color: 'rgba(255,255,255,0.5)' }}>🔊</span>
+            <span className="text-xs hidden sm:inline" style={{ color: 'rgba(255,255,255,0.5)' }}>🔊</span>
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={volume}
-              onChange={changeVolume}
+              value={movieVolume}
+              onChange={(e) => setMovieVolume(parseFloat(e.target.value))}
               className="w-16 h-1 appearance-none rounded-full cursor-pointer"
-              style={{
-                background: `linear-gradient(to right, var(--gold) ${volume * 100}%, rgba(255,255,255,0.1) ${volume * 100}%)`,
-              }}
+              style={{ background: `linear-gradient(to right, var(--gold) ${movieVolume * 100}%, rgba(255,255,255,0.12) ${movieVolume * 100}%)` }}
             />
           </div>
 
-          <button onClick={fullscreen} className="interactive text-sm" style={{ color: 'rgba(255,255,255,0.7)' }}>⛶</button>
+          <button
+            onClick={() => setShowSubMenu((s) => !s)}
+            className="text-xs font-bold px-2 py-1 rounded interactive"
+            style={{
+              background: subtitle?.enabled ? 'var(--gold-glow)' : 'transparent',
+              color: subtitle?.enabled ? 'var(--gold)' : 'rgba(255,255,255,0.75)',
+              border: '1px solid rgba(255,255,255,0.15)',
+            }}
+          >
+            CC
+          </button>
+
+          <button onClick={fullscreen} className="interactive text-sm" style={{ color: 'rgba(255,255,255,0.75)' }}>⛶</button>
         </div>
       </div>
 
-      {/* Click-to-play ripple indicator */}
       {!playing && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div

@@ -1,0 +1,1 @@
+const c={SERVER_URL:"https://watch.somniread.com"};async function n(){return new Promise(s=>{chrome.storage.local.get(["serverUrl"],r=>{var o;const e=(o=r==null?void 0:r.serverUrl)==null?void 0:o.trim();s(e?e.replace(/\/+$/,""):c.SERVER_URL)})})}export{c as C,n as g};

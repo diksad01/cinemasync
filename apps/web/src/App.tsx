@@ -7,11 +7,11 @@ import JoinPage from './pages/JoinPage'
 import Pricing from './pages/Pricing'
 import PaymentSuccess from './pages/PaymentSuccess'
 import Account from './pages/Account'
-import { applyTheme } from './lib/themes'
+import { applyTheme, normalizeThemeId } from './lib/themes'
 
 export default function App() {
   useEffect(() => {
-    const saved = localStorage.getItem('sw_theme') || 'midnight-gold'
+    const saved = normalizeThemeId(localStorage.getItem('sw_theme'))
     applyTheme(saved)
   }, [])
 

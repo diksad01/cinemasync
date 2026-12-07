@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getSocket } from '@/hooks/useSocket'
+import { useStore } from '@/store'
 
 interface Toast {
   id: string
@@ -8,6 +9,7 @@ interface Toast {
 
 export default function SyncToast() {
   const [toasts, setToasts] = useState<Toast[]>([])
+  const socketVersion = useStore((s) => s.socketVersion)
 
   const addToast = useCallback((text: string) => {
     const id = crypto.randomUUID()
@@ -35,7 +37,7 @@ export default function SyncToast() {
       socket.off('sync_seek', onSeek)
       socket.off('sync_url', onUrl)
     }
-  }, [addToast])
+  }, [addToast, socketVersion])
 
   if (!toasts.length) return null
 
