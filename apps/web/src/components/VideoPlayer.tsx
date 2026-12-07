@@ -28,9 +28,10 @@ interface VideoPlayerProps {
   onOpenSource?: () => void
   onStopStream?: () => void
   onStartLocalStream?: (file: File, videoEl: HTMLVideoElement) => void
+  streamError?: string | null
 }
 
-export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalStream }: VideoPlayerProps) {
+export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalStream, streamError }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const liveVideoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
@@ -66,20 +67,24 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
   const [dualFileName, setDualFileName] = useState<string>('')
 
   const isLocalHostStreaming = activeStream?.mode === 'local' && !!localCinemaStream
+  const isLocalHostMode = videoType === 'local_host' || isLocalHostStreaming || !!localFileRequest
   const isViewerLiveStream = !!remoteCinemaStream && !localCinemaStream
   const isScreenHostPreview = activeStream?.mode === 'screen' && !!localCinemaStream
   const isLiveWebRTC = isViewerLiveStream || isScreenHostPreview
 
-  // Sync HTML5 video for direct/HLS/dual_local/local-host playback
-  useVideoSync(videoRef, !isLiveWebRTC && videoType !== 'youtube' && videoType !== 'iframe')
+  const onStartLocalStreamRef = useRef(onStartLocalStream)
+  onStartLocalStreamRef.current = onStartLocalStream
+
+  // Sync HTML5 video for direct/HLS/dual_local playback (local-host uses WebRTC stream instead)
+  useVideoSync(videoRef, !isLiveWebRTC && !isLocalHostMode && videoType !== 'youtube' && videoType !== 'iframe')
 
   // Handle host starting live local file stream when localFileRequest is queued
   useEffect(() => {
-    if (!localFileRequest || !videoRef.current || !onStartLocalStream) return
+    if (!localFileRequest || !videoRef.current || !onStartLocalStreamRef.current) return
     const file = localFileRequest
     setLocalFileRequest(null)
-    onStartLocalStream(file, videoRef.current)
-  }, [localFileRequest, onStartLocalStream, setLocalFileRequest])
+    onStartLocalStreamRef.current(file, videoRef.current)
+  }, [localFileRequest, setLocalFileRequest])
 
   // Clear dual local blob when videoUrl changes away from dual_local
   useEffect(() => {
@@ -121,7 +126,7 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
 
   // Determine source URL for direct/HLS/dual_local
   const effectiveDirectUrl = useMemo(() => {
-    if (isLocalHostStreaming) return null // already assigned as blob URL by useCinemaStream
+    if (isLocalHostMode) return null // assigned as blob URL by useCinemaStream
     if (videoType === 'dual_local') return dualLocalUrl
     if (!videoUrl) return null
     if (videoUrl.startsWith('/')) return apiUrl(videoUrl)
@@ -129,12 +134,12 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
     // Don't double-proxy HLS manifests unless needed
     if (isHlsUrl(videoUrl)) return videoUrl
     return apiUrl(`/api/proxy?url=${encodeURIComponent(videoUrl)}`)
-  }, [videoUrl, videoType, dualLocalUrl, isLocalHostStreaming])
+  }, [videoUrl, videoType, dualLocalUrl, isLocalHostMode])
 
   // Attach HLS or direct source
   useEffect(() => {
     const vid = videoRef.current
-    if (!vid || isLiveWebRTC || isLocalHostStreaming) return
+    if (!vid || isLiveWebRTC || isLocalHostMode) return
 
     if (hlsRef.current) {
       hlsRef.current.destroy()
@@ -169,7 +174,7 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
         hlsRef.current = null
       }
     }
-  }, [effectiveDirectUrl, videoUrl, isLiveWebRTC, isLocalHostStreaming, videoType])
+  }, [effectiveDirectUrl, videoUrl, isLiveWebRTC, isLocalHostMode, videoType])
 
   // Track video playback events
   useEffect(() => {
@@ -475,6 +480,15 @@ export default function VideoPlayer({ onOpenSource, onStopStream, onStartLocalSt
           <track key={subtitleUrl} kind="subtitles" src={subtitleUrl} srcLang="en" label={subtitle.name} default />
         )}
       </video>
+
+      {/* Stream / Local file error pill */}
+      {streamError && (
+        <div className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-full text-xs font-medium glass"
+          style={{ border: '1px solid rgba(248,113,113,0.45)', color: 'var(--red)' }}
+        >
+          ⚠ {streamError}
+        </div>
+      )}
 
       {/* Live local host badge */}
       {isLocalHostStreaming && (

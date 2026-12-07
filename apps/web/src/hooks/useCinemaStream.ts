@@ -60,10 +60,13 @@ export function useCinemaStream() {
     activeGraphRef.current = null
     setLocalCinemaStream(null)
     setActiveStream(null)
+    if (useStore.getState().videoType === 'local_host') {
+      setVideoUrl(null, null)
+    }
     if (emitStop) {
       getSocket()?.emit('stream_stop')
     }
-  }, [closeAllPcs, setActiveStream, setLocalCinemaStream])
+  }, [closeAllPcs, setActiveStream, setLocalCinemaStream, setVideoUrl])
 
   const createHostPeer = useCallback(async (viewerId: string) => {
     const socket = getSocket()
@@ -189,6 +192,7 @@ export function useCinemaStream() {
     stopHosting(false)
     qualityRef.current = '1080p'
     setQuality('1080p')
+    setVideoUrl(null, 'local_host')
 
     try {
       const url = URL.createObjectURL(file)
@@ -198,7 +202,25 @@ export function useCinemaStream() {
       hostVideoEl.src = url
       hostVideoEl.muted = false
       hostVideoEl.playsInline = true
-      await hostVideoEl.play()
+
+      // Wait briefly for metadata so captureStream has valid video/audio tracks
+      if (hostVideoEl.readyState < 1) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve()
+          const timer = setTimeout(done, 4000)
+          hostVideoEl.addEventListener('loadedmetadata', () => { clearTimeout(timer); done() }, { once: true })
+          hostVideoEl.addEventListener('error', () => { clearTimeout(timer); done() }, { once: true })
+        })
+      }
+
+      try {
+        await hostVideoEl.play()
+      } catch (playErr: any) {
+        // Ignore NotAllowedError so user can tap Play directly; abort only on real decode errors
+        if (playErr?.name !== 'NotAllowedError') {
+          throw playErr
+        }
+      }
 
       // Split audio via Web Audio so partner gets 100% unity audio while host can adjust local speaker volume
       let graph = elementAudioGraphs.get(hostVideoEl)
@@ -215,10 +237,11 @@ export function useCinemaStream() {
         elementAudioGraphs.set(hostVideoEl, graph)
       }
       if (graph.ctx.state === 'suspended') {
-        await graph.ctx.resume()
+        await graph.ctx.resume().catch(() => {})
       }
       activeGraphRef.current = graph
-      const effVol = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
+      const st = useStore.getState()
+      const effVol = st.isPartnerSpeaking && st.autoDuck ? st.movieVolume * 0.65 : st.movieVolume
       graph.localGain.gain.value = effVol
 
       const captured: MediaStream = captureFn.call(hostVideoEl, 30)
@@ -228,6 +251,12 @@ export function useCinemaStream() {
 
       hostStreamRef.current = combined
       setLocalCinemaStream(combined)
+      setActiveStream({
+        hostId: getSocket()?.id || 'local',
+        hostName: st.userName || 'Host',
+        mode: 'local',
+        title: file.name,
+      })
 
       getSocket()?.emit('stream_start', { mode: 'local', title: file.name })
       addMessage({
@@ -244,7 +273,7 @@ export function useCinemaStream() {
       stopHosting(false)
       return false
     }
-  }, [addMessage, autoDuck, isPartnerSpeaking, movieVolume, setLocalCinemaStream, stopHosting])
+  }, [addMessage, setActiveStream, setLocalCinemaStream, setVideoUrl, stopHosting])
 
   // Keep host local speaker volume synced in Web Audio graph
   useEffect(() => {

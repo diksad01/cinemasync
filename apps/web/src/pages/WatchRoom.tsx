@@ -443,6 +443,7 @@ export default function WatchRoom() {
           <VideoPlayer
             onOpenSource={() => setShowSource(true)}
             onStopStream={() => stopHosting(true)}
+            streamError={streamError}
             onStartLocalStream={(file, vidEl) => {
               startLocalFileStream(file, vidEl)
             }}
