@@ -31,7 +31,7 @@ export function buildTicketShareUrl(
 export function buildTicketInviteMessage(cfg: TicketConfig): string {
   const lines = [
     `🎟️ *VIP Cinema Ticket — Admit Two*`,
-    `*${cfg.cinemaName || "Saddiq & Addaulat's Cinema"}*`,
+    `*${cfg.cinemaName || 'Pluto Cinema'}*`,
   ]
   if (cfg.movieTitle.trim()) lines.push(`🎬 Tonight's Feature: *${cfg.movieTitle.trim()}*`)
   if (cfg.showtime.trim()) lines.push(`🕒 Showtime: ${cfg.showtime.trim()}`)
@@ -191,7 +191,7 @@ export async function renderTicketPngBlob(cfg: TicketConfig): Promise<Blob> {
   // Cinema Name
   ctx.fillStyle = cardInk
   ctx.font = '600 38px "Playfair Display", Georgia, serif'
-  const titleLines = wrapLines(ctx, cfg.cinemaName || "Saddiq & Addaulat's Cinema", maxW, 2)
+  const titleLines = wrapLines(ctx, cfg.cinemaName || 'Pluto Cinema', maxW, 2)
   let curY = ty + 104
   for (const line of titleLines) {
     ctx.fillText(line, lx, curY)

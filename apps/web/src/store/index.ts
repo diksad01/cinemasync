@@ -40,7 +40,7 @@ const emptyCoupleData: CoupleData = {
   lastWatchDate: null,
   totalMinutesWatched: 0,
   partnerNames: [],
-  cinemaName: "Saddiq & Addaulat's Cinema",
+  cinemaName: "Pluto Cinema",
   welcomeNote: 'Grab a blanket, Addaulat — your seat is ready tonight.',
   tonightTitle: '',
   nextDateNight: '',

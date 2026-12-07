@@ -182,7 +182,7 @@ export default function WatchRoom() {
     const url = `${window.location.origin}/join/${roomId}`
     if (navigator.share) {
       try {
-        await navigator.share({ title: coupleData.cinemaName || 'Our Cinema', url })
+        await navigator.share({ title: coupleData.cinemaName || 'Pluto Cinema', url })
         return
       } catch {}
     }
@@ -277,7 +277,7 @@ export default function WatchRoom() {
           </div>
           <div className="hidden sm:block min-w-0">
             <div className="font-display font-semibold text-sm leading-tight truncate" style={{ color: 'var(--text)' }}>
-              {coupleData.cinemaName || "Saddiq & Addaulat's Cinema"}
+              {coupleData.cinemaName || 'Pluto Cinema'}
             </div>
             <div className="text-[10px] flex items-center gap-1.5" style={{ color: 'var(--muted)' }}>
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--green)' : 'var(--red)' }} />
@@ -565,7 +565,7 @@ export default function WatchRoom() {
 
       {showTicketModal && (
         <TicketGeneratorModal
-          roomId={roomId || 'OUR-CINEMA'}
+          roomId={roomId || 'PLUTO-CINEMA'}
           onClose={() => setShowTicketModal(false)}
         />
       )}

@@ -19,7 +19,7 @@ export default function Popup() {
   const [view, setView] = useState<View>('connect')
   const [tab, setTab] = useState<'create' | 'join'>('join')
   const [name, setName] = useState('')
-  const [roomCode, setRoomCode] = useState('OUR-CINEMA')
+  const [roomCode, setRoomCode] = useState('PLUTO-CINEMA')
   const [connectedRoom, setConnectedRoom] = useState('')
   const [isConnected, setIsConnected] = useState(false)
   const [platform, setPlatform] = useState('Detecting…')
@@ -135,7 +135,7 @@ export default function Popup() {
 
   return (
     <div style={s.container}>
-      <div style={s.logo}>SomniWatch</div>
+      <div style={s.logo}>Pluto Cinema</div>
       <div style={s.badge}>Detected: {platform}</div>
 
       {view === 'session' ? (
@@ -169,7 +169,7 @@ export default function Popup() {
               <span style={s.label}>Room Code or Permanent Slug</span>
               <input
                 style={{ ...s.input, fontFamily: "'DM Mono',monospace", letterSpacing: 1, textTransform: 'uppercase' }}
-                placeholder="OUR-CINEMA"
+                placeholder="PLUTO-CINEMA"
                 maxLength={30}
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase())}

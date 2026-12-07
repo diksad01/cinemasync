@@ -69,7 +69,7 @@ export default function JoinPage() {
       <div className="relative z-10 max-w-md w-full space-y-5">
         <div className="text-center anim-fade-up">
           <Link to="/" className="eyebrow hover:opacity-80 transition">
-            OUR CINEMA · PRIVATE SCREENING
+            PLUTO CINEMA · PRIVATE SCREENING
           </Link>
           <p className="font-handwritten text-2xl mt-1" style={{ color: '#d9a6a8' }}>
             You’ve been invited to tonight’s screening
@@ -109,7 +109,7 @@ export default function JoinPage() {
               </div>
 
               <h1 className="font-display text-2xl font-semibold leading-snug mb-1" style={{ color: '#28282c' }}>
-                {meta?.cinemaName || "Saddiq & Addaulat's Cinema"}
+                {meta?.cinemaName || 'Pluto Cinema'}
               </h1>
 
               {effectiveMovie && (

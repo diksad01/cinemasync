@@ -63,14 +63,14 @@ export default function CoupleSpace({
   const [inlineNote, setInlineNote] = useState('')
 
   // Ticket customizer
-  const [metaCinema, setMetaCinema] = useState(coupleData.cinemaName || "Saddiq & Addaulat's Cinema")
+  const [metaCinema, setMetaCinema] = useState(coupleData.cinemaName || 'Pluto Cinema')
   const [metaNote, setMetaNote] = useState(coupleData.welcomeNote || '')
   const [metaTonight, setMetaTonight] = useState(coupleData.tonightTitle || '')
   const [metaDate, setMetaDate] = useState(coupleData.nextDateNight || '')
   const [metaSaved, setMetaSaved] = useState(false)
 
   useEffect(() => {
-    setMetaCinema(coupleData.cinemaName || "Saddiq & Addaulat's Cinema")
+    setMetaCinema(coupleData.cinemaName || 'Pluto Cinema')
     setMetaNote(coupleData.welcomeNote || '')
     setMetaTonight(coupleData.tonightTitle || '')
     setMetaDate(coupleData.nextDateNight || '')

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "SomniWatch — Watch Together",
+  "name": "Pluto Cinema — Watch Together",
   "description": "Sync Amazon Prime, Netflix, YouTube, Tubi, or any HTML5 video with FaceCam, Voice, and Chat.",
   "version": "3.0.0",
   "permissions": [

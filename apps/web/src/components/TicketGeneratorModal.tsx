@@ -17,7 +17,7 @@ interface TicketGeneratorModalProps {
 export default function TicketGeneratorModal({ roomId, onClose }: TicketGeneratorModalProps) {
   const { coupleData, setCoupleData } = useStore()
 
-  const [cinemaName, setCinemaName] = useState(coupleData.cinemaName || "Saddiq & Addaulat's Cinema")
+  const [cinemaName, setCinemaName] = useState(coupleData.cinemaName || 'Pluto Cinema')
   const [movieTitle, setMovieTitle] = useState(coupleData.tonightTitle || '')
   const [showtime, setShowtime] = useState(coupleData.nextDateNight || 'Tonight · 9:00 PM')
   const [welcomeNote, setWelcomeNote] = useState(
@@ -104,7 +104,7 @@ export default function TicketGeneratorModal({ roomId, onClose }: TicketGenerato
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `our-cinema-ticket-${roomId.toLowerCase()}.png`
+      a.download = `pluto-cinema-ticket-${roomId.toLowerCase()}.png`
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -121,7 +121,7 @@ export default function TicketGeneratorModal({ roomId, onClose }: TicketGenerato
     try {
       await persistTicketMeta()
       const blob = await renderTicketPngBlob(ticketConfig)
-      const file = new File([blob], `our-cinema-ticket-${roomId.toLowerCase()}.png`, { type: 'image/png' })
+      const file = new File([blob], `pluto-cinema-ticket-${roomId.toLowerCase()}.png`, { type: 'image/png' })
       const text = buildTicketInviteMessage(ticketConfig)
 
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
@@ -215,7 +215,7 @@ export default function TicketGeneratorModal({ roomId, onClose }: TicketGenerato
                 <div className="text-[10px] font-semibold tracking-widest uppercase" style={{ color: isIvory ? '#762f46' : '#c6a56b' }}>
                   ADMIT TWO · MOVIE NIGHT #{ticketConfig.movieNightNumber}
                 </div>
-                <div className="font-display text-xl font-semibold leading-tight">{cinemaName || "Saddiq & Addaulat's Cinema"}</div>
+                <div className="font-display text-xl font-semibold leading-tight">{cinemaName || 'Pluto Cinema'}</div>
                 {movieTitle.trim() && (
                   <div className="text-xs font-semibold" style={{ color: isIvory ? '#762f46' : '#c6a56b' }}>
                     🎬 Tonight: {movieTitle}

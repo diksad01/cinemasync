@@ -39,7 +39,7 @@ export default function CreateRoom() {
   const [error, setError] = useState('')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [uploadProgress, setUploadProgress] = useState(0)
-  const [coupleSlug, setCoupleSlug] = useState(() => localStorage.getItem('sw_couple_slug') || 'our-cinema')
+  const [coupleSlug, setCoupleSlug] = useState(() => localStorage.getItem('sw_couple_slug') || 'pluto-cinema')
   const { tier: plan, canUpload, isPersonalMode, user: fireUser } = usePlan()
 
   useEffect(() => { if (userName) setName(userName) }, [userName])
@@ -84,7 +84,7 @@ export default function CreateRoom() {
 
   const openCoupleRoom = async () => {
     if (!name.trim()) return setError('Enter your name first')
-    const slug = coupleSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'our-cinema'
+    const slug = coupleSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'pluto-cinema'
     localStorage.setItem('sw_couple_slug', slug)
     setUserName(name.trim())
     try {
@@ -187,7 +187,7 @@ export default function CreateRoom() {
               className="sw-input text-sm py-2 flex-1"
               value={coupleSlug}
               onChange={(e) => setCoupleSlug(e.target.value)}
-              placeholder="our-cinema"
+              placeholder="pluto-cinema"
             />
             <button onClick={openCoupleRoom} className="btn-primary px-4 py-2 text-xs shrink-0">
               Open →

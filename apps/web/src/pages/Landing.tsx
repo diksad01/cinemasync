@@ -35,7 +35,7 @@ export default function Landing() {
   const navigate = useNavigate()
   const { userName, setUserName, theme, setTheme } = useStore()
 
-  const [coupleSlug, setCoupleSlug] = useState(() => localStorage.getItem('sw_couple_slug') || 'our-cinema')
+  const [coupleSlug, setCoupleSlug] = useState(() => localStorage.getItem('sw_couple_slug') || 'pluto-cinema')
   const [joinCode, setJoinCode] = useState('')
   const [openingCouple, setOpeningCouple] = useState(false)
   const [showTicketModal, setShowTicketModal] = useState(false)
@@ -55,7 +55,7 @@ export default function Landing() {
   }
 
   const openPrivateCinema = async () => {
-    const cleanSlug = coupleSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'our-cinema'
+    const cleanSlug = coupleSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'pluto-cinema'
     localStorage.setItem('sw_couple_slug', cleanSlug)
     const finalName = activeIdentity.trim() || 'Saddiq'
     setUserName(finalName)
@@ -100,7 +100,7 @@ export default function Landing() {
             </div>
             <div>
               <div className="font-display font-semibold text-base leading-tight" style={{ color: 'var(--text)' }}>
-                Our Cinema
+                Pluto Cinema
               </div>
               <div className="text-[10px] tracking-widest uppercase" style={{ color: 'var(--gold)' }}>
                 Saddiq &amp; Addaulat
@@ -152,7 +152,7 @@ export default function Landing() {
               </div>
 
               <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight leading-tight text-[#f7f1e8]">
-                Saddiq &amp; Addaulat’s Cinema
+                Pluto Cinema
               </h1>
 
               <p className="font-handwritten text-2xl sm:text-3xl" style={{ color: '#d9a6a8' }}>
@@ -191,7 +191,7 @@ export default function Landing() {
                       color: '#f7f1e8',
                       border: '1px solid rgba(198,165,107,0.35)',
                     }}
-                    placeholder="our-cinema"
+                    placeholder="pluto-cinema"
                     value={coupleSlug}
                     onChange={(e) => setCoupleSlug(e.target.value)}
                   />
@@ -200,7 +200,7 @@ export default function Landing() {
                     disabled={openingCouple}
                     className="btn-champagne px-6 py-2.5 text-sm shrink-0"
                   >
-                    {openingCouple ? 'Opening…' : 'Enter Our Cinema →'}
+                    {openingCouple ? 'Opening…' : 'Enter Pluto Cinema →'}
                   </button>
                 </div>
               </div>
@@ -213,7 +213,7 @@ export default function Landing() {
                   <span className="text-[10px] font-semibold tracking-widest uppercase" style={{ color: '#762f46' }}>
                     ADMIT TWO · SCREENING PASS
                   </span>
-                  <span className="text-xs font-mono" style={{ color: '#68656b' }}>#OUR-CINEMA</span>
+                  <span className="text-xs font-mono" style={{ color: '#68656b' }}>#PLUTO-CINEMA</span>
                 </div>
                 <h3 className="font-display text-xl font-semibold mb-1" style={{ color: '#28282c' }}>
                   Another night to make a beautiful memory.
@@ -269,7 +269,7 @@ export default function Landing() {
 
       {showTicketModal && (
         <TicketGeneratorModal
-          roomId={(coupleSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'our-cinema').toUpperCase()}
+          roomId={(coupleSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'pluto-cinema').toUpperCase()}
           onClose={() => setShowTicketModal(false)}
         />
       )}
@@ -279,7 +279,7 @@ export default function Landing() {
           Made with love for Saddiq &amp; Addaulat
         </p>
         <div className="flex items-center justify-center gap-3">
-          <span style={{ color: 'var(--faint)' }}>Our Cinema · Private by default</span>
+          <span style={{ color: 'var(--faint)' }}>Pluto Cinema · Private by default</span>
           <button
             onClick={() => setShowBackendCfg((s) => !s)}
             className="px-2.5 py-1 rounded-full text-[10px]"

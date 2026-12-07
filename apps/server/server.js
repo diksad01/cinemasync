@@ -538,7 +538,7 @@ app.get('/join/:code', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
     const coupleData = await getCoupleData(code);
-    const cinema = (coupleData.cinemaName || "Saddiq & Addaulat's Cinema").trim();
+    const cinema = (coupleData.cinemaName || "Pluto Cinema").trim();
     const movie = (req.query.movie || coupleData.tonightTitle || '').trim();
     const time = (req.query.time || coupleData.nextDateNight || '').trim();
     const note = (req.query.note || coupleData.welcomeNote || 'Your seat is ready tonight.').trim();
