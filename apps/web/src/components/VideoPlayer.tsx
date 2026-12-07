@@ -168,6 +168,54 @@ export default function VideoPlayer({
     }
   }, [isViewerLiveStream, isScreenHostPreview, remoteCinemaStream, localCinemaStream])
 
+  // Auto-resume live viewer <video> if mobile OS pauses it when Voice/FaceCam grabs mic/camera
+  useEffect(() => {
+    const vid = liveVideoRef.current
+    if (!vid || !isViewerLiveStream || !remoteCinemaStream) return
+
+    let timers: ReturnType<typeof setTimeout>[] = []
+    const clearTimers = () => {
+      timers.forEach(clearTimeout)
+      timers = []
+    }
+
+    const tryResume = () => {
+      if (!vid.paused || !vid.srcObject) return
+      const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
+      vid.volume = Math.max(0, Math.min(1, eff))
+      vid.play().catch((err) => {
+        if (err?.name === 'NotAllowedError') {
+          vid.muted = true
+          vid.play().catch(() => {})
+          setNeedsStreamTap(true)
+        }
+      })
+    }
+
+    const onPause = () => {
+      clearTimers()
+      timers = [
+        setTimeout(tryResume, 120),
+        setTimeout(tryResume, 450),
+        setTimeout(tryResume, 1100),
+      ]
+    }
+    const onPlaying = () => clearTimers()
+    const onVisibility = () => {
+      if (!document.hidden) tryResume()
+    }
+
+    vid.addEventListener('pause', onPause)
+    vid.addEventListener('playing', onPlaying)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      clearTimers()
+      vid.removeEventListener('pause', onPause)
+      vid.removeEventListener('playing', onPlaying)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [isViewerLiveStream, remoteCinemaStream, isPartnerSpeaking, autoDuck, movieVolume])
+
   // Update live viewer volume + auto-ducking
   useEffect(() => {
     if (!liveVideoRef.current || !isViewerLiveStream) return

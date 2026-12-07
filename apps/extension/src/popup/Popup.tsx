@@ -112,8 +112,7 @@ export default function Popup() {
   }
 
   const copyLink = () => {
-    const base = (serverUrl || CONFIG.SERVER_URL).replace(/\/+$/, '')
-    const url = `${base}/join/${connectedRoom}`
+    const url = `${CONFIG.JOIN_BASE_URL}/${connectedRoom}`
     navigator.clipboard.writeText(url).then(() => showToast('Link copied!')).catch(() => {
       showToast('Copy failed')
     })

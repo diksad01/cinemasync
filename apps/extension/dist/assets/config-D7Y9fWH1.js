@@ -1,0 +1,1 @@
+const s={SERVER_URL:"https://cinemasync-mkcl.onrender.com",JOIN_BASE_URL:"https://our-cinema-sa.web.app/join"};async function c(){return new Promise(o=>{chrome.storage.local.get(["serverUrl"],e=>{var n;const r=(n=e==null?void 0:e.serverUrl)==null?void 0:n.trim();o(r?r.replace(/\/+$/,""):s.SERVER_URL)})})}export{s as C,c as g};

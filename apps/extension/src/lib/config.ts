@@ -1,6 +1,6 @@
 export const CONFIG = {
-  SERVER_URL: 'https://watch.somniread.com',
-  JOIN_BASE_URL: 'https://watch.somniread.com/join',
+  SERVER_URL: 'https://cinemasync-mkcl.onrender.com',
+  JOIN_BASE_URL: 'https://our-cinema-sa.web.app/join',
 } as const
 
 export async function getConfiguredServerUrl(): Promise<string> {
