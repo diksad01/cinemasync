@@ -7,6 +7,7 @@ import { useCinemaStream } from '@/hooks/useCinemaStream'
 import { usePlan } from '@/hooks/usePlan'
 import { useUsername } from '@/hooks/useUsername'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
+import { getApiBase, setApiBase } from '@/lib/api'
 import { applyTheme } from '@/lib/themes'
 import VideoPlayer from '@/components/VideoPlayer'
 import ChatSidebar from '@/components/ChatSidebar'
@@ -78,6 +79,7 @@ export default function WatchRoom() {
   const pendingUrl = useRef(localStorage.getItem('sw_pending_url') || '')
   const [receivingProgress, setReceivingProgress] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [backendInput, setBackendInput] = useState('')
   const [showBrowser, setShowBrowser] = useState(false)
   const [showSource, setShowSource] = useState(false)
   const [showSleepPicker, setShowSleepPicker] = useState(false)
@@ -421,6 +423,65 @@ export default function WatchRoom() {
           </button>
         </div>
       </header>
+
+      {!isConnected && (() => {
+        const apiBase = getApiBase()
+        const needsBackend =
+          typeof window !== 'undefined' &&
+          (window.location.hostname.endsWith('.web.app') || window.location.hostname.endsWith('.firebaseapp.com')) &&
+          !apiBase
+        return (
+          <div
+            className="px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0"
+            style={{
+              background: 'rgba(118, 47, 70, 0.22)',
+              borderBottom: '1px solid rgba(198, 165, 107, 0.28)',
+              color: 'var(--ink)',
+            }}
+          >
+            {needsBackend ? (
+              <>
+                <span>
+                  <strong style={{ color: 'var(--gold)' }}>Server not connected yet</strong> — paste your Render backend URL so both of you appear in the room:
+                </span>
+                <form
+                  className="flex items-center gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!backendInput.trim()) return
+                    setApiBase(backendInput.trim())
+                    window.location.reload()
+                  }}
+                >
+                  <input
+                    type="url"
+                    value={backendInput}
+                    onChange={(e) => setBackendInput(e.target.value)}
+                    placeholder="https://cinemasync-backend.onrender.com"
+                    className="px-2.5 py-1 rounded-lg text-xs w-64"
+                    style={{
+                      background: 'var(--bg)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--ink)',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1 rounded-lg text-xs font-medium"
+                    style={{ background: 'var(--gold)', color: '#172536' }}
+                  >
+                    Connect Backend
+                  </button>
+                </form>
+              </>
+            ) : (
+              <span>
+                Connecting to cinema server{apiBase ? ` (${apiBase})` : ''}... Render free tier can take ~30s to wake up.
+              </span>
+            )}
+          </div>
+        )
+      })()}
 
       <KnockNotification roomId={roomId || ''} isHost={isHost} />
 

@@ -35,6 +35,7 @@ export function useCinemaStream() {
   const localVideoElRef = useRef<HTMLVideoElement | null>(null)
   const localObjectUrlRef = useRef<string | null>(null)
   const activeGraphRef = useRef<AudioGraph | null>(null)
+  const hostMetaRef = useRef<{ mode: 'screen' | 'local'; title: string } | null>(null)
 
   const closeAllPcs = useCallback(() => {
     pcsRef.current.forEach((pc) => pc.close())
@@ -58,6 +59,7 @@ export function useCinemaStream() {
       localObjectUrlRef.current = null
     }
     activeGraphRef.current = null
+    hostMetaRef.current = null
     setLocalCinemaStream(null)
     setActiveStream(null)
     if (useStore.getState().videoType === 'local_host') {
@@ -162,7 +164,15 @@ export function useCinemaStream() {
       setVideoUrl(null, null)
 
       const socket = getSocket()
+      const st = useStore.getState()
       const title = videoTrack?.label || 'Screen Share'
+      hostMetaRef.current = { mode: 'screen', title }
+      setActiveStream({
+        hostId: socket?.id || 'local',
+        hostName: st.userName || 'Host',
+        mode: 'screen',
+        title,
+      })
       socket?.emit('stream_start', { mode: 'screen', title })
       addMessage({
         id: crypto.randomUUID(),
@@ -179,7 +189,7 @@ export function useCinemaStream() {
       }
       return false
     }
-  }, [addMessage, setLocalCinemaStream, setVideoUrl, stopHosting])
+  }, [addMessage, setActiveStream, setLocalCinemaStream, setVideoUrl, stopHosting])
 
   const startLocalFileStream = useCallback(async (file: File, hostVideoEl: HTMLVideoElement) => {
     setStreamError(null)
@@ -250,6 +260,7 @@ export function useCinemaStream() {
       const combined = new MediaStream([...videoTracks, ...audioTracks])
 
       hostStreamRef.current = combined
+      hostMetaRef.current = { mode: 'local', title: file.name }
       setLocalCinemaStream(combined)
       setActiveStream({
         hostId: getSocket()?.id || 'local',
@@ -371,6 +382,13 @@ export function useCinemaStream() {
       socket.off('stream_ice', handleStreamIce)
     }
   }, [activeStream?.hostId, isConnected, socketVersion, closeAllPcs, createHostPeer, setActiveStream, setRemoteCinemaStream])
+
+  useEffect(() => {
+    const socket = getSocket()
+    if (isConnected && socket && hostStreamRef.current && hostMetaRef.current) {
+      socket.emit('stream_start', hostMetaRef.current)
+    }
+  }, [isConnected, socketVersion])
 
   useEffect(() => {
     return () => {
