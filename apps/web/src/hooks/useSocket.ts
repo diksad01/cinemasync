@@ -39,9 +39,11 @@ export function useSocket(roomId: string | null, userName: string, userColor: st
 
     const serverUrl = getSocketUrl()
     const socket = io(serverUrl, {
-      transports: ['websocket', 'polling'],
-      reconnectionDelay: 1500,
-      timeout: 10000,
+      transports: ['polling', 'websocket'],
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 15000,
     })
     socketRef.current = socket
     globalSocket = socket
@@ -74,7 +76,9 @@ export function useSocket(roomId: string | null, userName: string, userColor: st
       setUsers(data.users || [])
       if (data.videoUrl) setVideoUrl(data.videoUrl, data.videoType)
       if (data.controlMode) setControlMode(data.controlMode)
-      setActiveStream(data.activeStream || null)
+      if (!useStore.getState().localCinemaStream) {
+        setActiveStream(data.activeStream || null)
+      }
       setIntermission(data.intermission || null)
       if (data.subtitle?.vttContent) {
         setSubtitle({

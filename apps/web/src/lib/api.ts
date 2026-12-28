@@ -28,19 +28,25 @@ if (typeof window !== 'undefined') {
 
 export function getApiBase(): string {
   if (typeof window !== 'undefined') {
+    const host = window.location.hostname
+    const isStaticHost = host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')
     const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored && stored.trim()) return normalizeOrigin(stored)
+    if (stored && stored.trim()) {
+      const norm = normalizeOrigin(stored)
+      // On full-stack domains like watch.somniread.com, ignore stale Render overrides from earlier Firebase setup
+      if (!isStaticHost && norm.includes('.onrender.com') && !new URLSearchParams(window.location.search).get('backend')) {
+        localStorage.removeItem(STORAGE_KEY)
+      } else {
+        return norm
+      }
+    }
+    const envUrl = (import.meta.env.VITE_API_URL as string | undefined) || ''
+    if (envUrl && envUrl.trim()) return normalizeOrigin(envUrl)
+    if (import.meta.env.PROD && isStaticHost) return DEFAULT_PROD_API
+    return ''
   }
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined) || ''
-  if (envUrl && envUrl.trim()) return normalizeOrigin(envUrl)
-  if (
-    import.meta.env.PROD &&
-    typeof window !== 'undefined' &&
-    (window.location.hostname.endsWith('.web.app') || window.location.hostname.endsWith('.firebaseapp.com'))
-  ) {
-    return DEFAULT_PROD_API
-  }
-  return ''
+  return envUrl ? normalizeOrigin(envUrl) : ''
 }
 
 export function setApiBase(url: string): void {

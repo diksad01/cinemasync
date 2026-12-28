@@ -118,10 +118,10 @@ export function useCinemaStream() {
           }
           params.encodings[0].maxBitrate =
             qualityRef.current === '1080p'
-              ? 4_500_000
-              : qualityRef.current === '720p'
               ? 2_500_000
-              : 1_200_000
+              : qualityRef.current === '720p'
+              ? 1_600_000
+              : 900_000
           sender.setParameters(params).catch(() => {})
         } catch {}
       }
@@ -130,6 +130,25 @@ export function useCinemaStream() {
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) {
         socket.emit('stream_ice', { toId: viewerId, candidate: candidate.toJSON() })
+      }
+    }
+
+    pc.oniceconnectionstatechange = async () => {
+      if (pc.iceConnectionState === 'failed') {
+        try {
+          const retryOffer = await pc.createOffer({ iceRestart: true })
+          const enhanced = enhanceOpusStereoSdp(retryOffer.sdp || '')
+          try {
+            await pc.setLocalDescription({ type: retryOffer.type, sdp: enhanced })
+          } catch {
+            await pc.setLocalDescription(retryOffer)
+          }
+          socket.emit('stream_offer', { toId: viewerId, offer: pc.localDescription! })
+        } catch {
+          pcsRef.current.delete(viewerId)
+        }
+      } else if (pc.iceConnectionState === 'closed') {
+        pcsRef.current.delete(viewerId)
       }
     }
 
@@ -297,8 +316,8 @@ export function useCinemaStream() {
       const captured: MediaStream = captureFn.call(hostVideoEl, 30)
       const videoTracks = captured.getVideoTracks()
       const audioTracks = graph.dest.stream.getAudioTracks()
-      if (videoTracks.length === 0) {
-        setStreamError('Chrome could not decode video from this file format. Open it in VLC and use Screen Share instead!')
+      if (videoTracks.length === 0 || hostVideoEl.videoWidth === 0) {
+        setStreamError('Chrome could not decode video from this file (e.g. H.265/HEVC MKV). Open it in VLC and use Screen Share instead!')
         stopHosting(false)
         return false
       }

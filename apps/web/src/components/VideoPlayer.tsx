@@ -80,8 +80,8 @@ export default function VideoPlayer({
 
   const isLocalHostStreaming = activeStream?.mode === 'local' && !!localCinemaStream
   const isLocalHostMode = videoType === 'local_host' || isLocalHostStreaming || !!localFileRequest
-  const isViewerLiveStream = (!!remoteCinemaStream || !!activeStream) && !localCinemaStream
-  const isScreenHostPreview = activeStream?.mode === 'screen' && !!localCinemaStream
+  const isViewerLiveStream = (!!remoteCinemaStream || !!activeStream) && !localCinemaStream && !isLocalHostMode
+  const isScreenHostPreview = activeStream?.mode === 'screen' && !!localCinemaStream && !isLocalHostMode
   const isLiveWebRTC = isViewerLiveStream || isScreenHostPreview
 
   const onStartLocalStreamRef = useRef(onStartLocalStream)

@@ -81,6 +81,7 @@ export default function WatchRoom() {
   const [receivingProgress, setReceivingProgress] = useState(0)
   const [copied, setCopied] = useState(false)
   const [backendInput, setBackendInput] = useState('')
+  const [hasTurnRelay, setHasTurnRelay] = useState(true)
   const [showBrowser, setShowBrowser] = useState(false)
   const [showSource, setShowSource] = useState(false)
   const [showSleepPicker, setShowSleepPicker] = useState(false)
@@ -184,7 +185,12 @@ export default function WatchRoom() {
   }, [readyNames.length])
 
   const copyOrShareLink = async () => {
-    const url = `${window.location.origin}/join/${roomId}`
+    const shareUrl = new URL(`/join/${roomId}`, window.location.origin)
+    const apiBase = getApiBase()
+    if (apiBase && apiBase !== window.location.origin) {
+      shareUrl.searchParams.set('backend', apiBase)
+    }
+    const url = shareUrl.toString()
     if (navigator.share) {
       try {
         await navigator.share({ title: coupleData.cinemaName || 'Pluto Cinema', url })
@@ -195,6 +201,16 @@ export default function WatchRoom() {
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
+
+  useEffect(() => {
+    const base = getApiBase()
+    fetch(`${base}/api/config`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (cfg && typeof cfg.hasTurn === 'boolean') setHasTurnRelay(cfg.hasTurn)
+      })
+      .catch(() => {})
+  }, [])
 
   const isHost = hostId === getSocket()?.id
 
@@ -289,7 +305,10 @@ export default function WatchRoom() {
               <span>{users.length} watching · {roomId}</span>
             </div>
           </div>
-          <span className="sm:hidden room-code text-[10px] truncate max-w-[92px]">{roomId}</span>
+          <span className="sm:hidden room-code text-[10px] flex items-center gap-1.5 max-w-[116px] truncate">
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: isConnected ? 'var(--green)' : 'var(--red)' }} />
+            <span className="truncate">{users.length} · {roomId}</span>
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -426,6 +445,29 @@ export default function WatchRoom() {
           </button>
         </div>
       </header>
+
+      {isConnected && !hasTurnRelay && (
+        <div
+          className="px-4 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 shrink-0"
+          style={{
+            background: 'rgba(198, 165, 107, 0.14)',
+            borderBottom: '1px solid rgba(198, 165, 107, 0.28)',
+            color: 'var(--ink)',
+          }}
+        >
+          <span>
+            <strong style={{ color: 'var(--gold)' }}>Video relay not configured on this server</strong> — if live screen/local streaming stays black on mobile data, use{' '}
+            <a
+              href={`https://our-cinema-sa.web.app/room/${roomId}`}
+              className="underline font-semibold"
+              style={{ color: 'var(--gold)' }}
+            >
+              our-cinema-sa.web.app
+            </a>{' '}
+            or add TURN variables to Railway.
+          </span>
+        </div>
+      )}
 
       {!isConnected && (() => {
         const apiBase = getApiBase()
