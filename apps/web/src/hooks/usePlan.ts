@@ -1,7 +1,5 @@
 import { useState, useEffect } from 'react'
-import { onAuthStateChanged, User } from 'firebase/auth'
-import { doc, getDoc } from 'firebase/firestore'
-import { auth, db, MASTER_UID } from '@/lib/firebase'
+import type { User } from 'firebase/auth'
 
 export const APP_MODE = ((import.meta.env.VITE_APP_MODE as string) || 'personal').toLowerCase()
 export const IS_PERSONAL_MODE = APP_MODE !== 'saas'
@@ -36,22 +34,36 @@ export function usePlan(): PlanFeatures {
       setTier('personal')
       return
     }
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      setUser(u)
-      if (!u) { setTier('free'); return }
-      if (u.uid === MASTER_UID) { setTier('master'); return }
-      try {
-        const snap = await getDoc(doc(db, 'users', u.uid))
-        if (snap.exists()) {
-          const d = snap.data()
-          const exp = d.expiresAt ? new Date(d.expiresAt) : null
-          setTier(d.active && (!exp || exp > new Date()) ? (d.tier || 'free') : 'free')
-        } else {
-          setTier('free')
-        }
-      } catch { setTier('free') }
-    })
-    return unsub
+    let unsub: (() => void) | undefined
+    let cancelled = false
+
+    Promise.all([
+      import('firebase/auth'),
+      import('firebase/firestore'),
+      import('@/lib/firebase'),
+    ]).then(([{ onAuthStateChanged }, { doc, getDoc }, { auth, db, MASTER_UID }]) => {
+      if (cancelled) return
+      unsub = onAuthStateChanged(auth, async (u) => {
+        setUser(u)
+        if (!u) { setTier('free'); return }
+        if (u.uid === MASTER_UID) { setTier('master'); return }
+        try {
+          const snap = await getDoc(doc(db, 'users', u.uid))
+          if (snap.exists()) {
+            const d = snap.data()
+            const exp = d.expiresAt ? new Date(d.expiresAt) : null
+            setTier(d.active && (!exp || exp > new Date()) ? (d.tier || 'free') : 'free')
+          } else {
+            setTier('free')
+          }
+        } catch { setTier('free') }
+      })
+    }).catch(() => {})
+
+    return () => {
+      cancelled = true
+      unsub?.()
+    }
   }, [])
 
   const features = TIER_FEATURES[tier] || TIER_FEATURES.free

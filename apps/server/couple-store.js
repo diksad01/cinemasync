@@ -6,6 +6,7 @@ const DATA_FILE = path.join(DATA_DIR, 'couples.json');
 
 let firestoreDb = null;
 let cache = null;
+let writeTimer = null;
 
 const CURATED_TINDER_DECK = [
   { id: 'tt0110912', title: 'Pulp Fiction', year: '1994', rating: '8.9', genres: ['Crime', 'Drama'], overview: 'Intertwined stories of crime, humor, and redemption in Los Angeles.', poster: null },
@@ -68,12 +69,16 @@ function ensureLocalStore() {
 }
 
 function writeLocalStore() {
-  try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(DATA_FILE, JSON.stringify(cache || {}, null, 2), 'utf8');
-  } catch (err) {
-    console.warn('[CoupleStore] Failed to write local file:', err.message);
-  }
+  if (writeTimer) clearTimeout(writeTimer);
+  writeTimer = setTimeout(async () => {
+    writeTimer = null;
+    try {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      await fs.promises.writeFile(DATA_FILE, JSON.stringify(cache || {}, null, 2), 'utf8');
+    } catch (err) {
+      console.warn('[CoupleStore] Failed to write local file:', err.message);
+    }
+  }, 250);
 }
 
 function normalizeCoupleData(raw) {
@@ -131,11 +136,13 @@ async function saveCoupleData(roomCode, updater) {
   writeLocalStore();
 
   if (firestoreDb) {
-    try {
-      await firestoreDb.collection('couples').doc(code).set(next, { merge: true });
-    } catch (err) {
-      console.warn('[CoupleStore] Firestore write error:', err.message);
-    }
+    firestoreDb
+      .collection('couples')
+      .doc(code)
+      .set(next, { merge: true })
+      .catch((err) => {
+        console.warn('[CoupleStore] Firestore write error:', err.message);
+      });
   }
   return next;
 }

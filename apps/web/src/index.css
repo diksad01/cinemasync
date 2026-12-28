@@ -170,26 +170,27 @@ body {
 
 /* Glassmorphism utility adapting to Midnight & Ivory */
 .glass {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 .glass-strong {
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
 }
 
 /* Cursor glow layer */
 #cursor-glow {
   position: fixed;
+  top: 0;
+  left: 0;
   width: 220px;
   height: 220px;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(198,165,107,0.06) 0%, transparent 70%);
   pointer-events: none;
   z-index: 9997;
-  transform: translate(-50%, -50%);
+  will-change: transform;
+  opacity: 0;
   transition: opacity 0.3s ease;
 }
 

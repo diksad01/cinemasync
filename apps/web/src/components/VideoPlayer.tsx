@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useMemo } from 'react'
-import Hls from 'hls.js'
+import type Hls from 'hls.js'
 import { apiUrl } from '@/lib/api'
 import { useStore } from '@/store'
 import { getSocket } from '@/hooks/useSocket'
@@ -44,6 +44,7 @@ export default function VideoPlayer({
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const liveVideoRef = useRef<HTMLVideoElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const subInputRef = useRef<HTMLInputElement>(null)
   const dualFileInputRef = useRef<HTMLInputElement>(null)
@@ -71,7 +72,6 @@ export default function VideoPlayer({
   const [playing, setPlaying] = useState(false)
   const [showControls, setShowControls] = useState(true)
   const [showSubMenu, setShowSubMenu] = useState(false)
-  const [ambilightColor, setAmbilightColor] = useState<string>('rgba(240, 192, 96, 0.14)')
   const [needsStreamTap, setNeedsStreamTap] = useState(false)
   const [hasLiveFrames, setHasLiveFrames] = useState(false)
   const [showSlowReconnect, setShowSlowReconnect] = useState(false)
@@ -252,22 +252,33 @@ export default function VideoPlayer({
       return
     }
 
+    let cancelled = false
     if (videoUrl && isHlsUrl(videoUrl)) {
       if (vid.canPlayType('application/vnd.apple.mpegurl')) {
         vid.src = effectiveDirectUrl
-      } else if (Hls.isSupported()) {
-        const hls = new Hls({ enableWorker: true, lowLatencyMode: false })
-        hls.loadSource(effectiveDirectUrl)
-        hls.attachMedia(vid)
-        hlsRef.current = hls
       } else {
-        vid.src = effectiveDirectUrl
+        import('hls.js')
+          .then(({ default: HlsLib }) => {
+            if (cancelled) return
+            if (HlsLib.isSupported()) {
+              const hls = new HlsLib({ enableWorker: true, lowLatencyMode: false })
+              hls.loadSource(effectiveDirectUrl)
+              hls.attachMedia(vid)
+              hlsRef.current = hls
+            } else {
+              vid.src = effectiveDirectUrl
+            }
+          })
+          .catch(() => {
+            if (!cancelled) vid.src = effectiveDirectUrl
+          })
       }
     } else {
       vid.src = effectiveDirectUrl
     }
 
     return () => {
+      cancelled = true
       if (hlsRef.current) {
         hlsRef.current.destroy()
         hlsRef.current = null
@@ -297,7 +308,7 @@ export default function VideoPlayer({
     }
   }, [videoUrl, effectiveDirectUrl, isLocalHostStreaming])
 
-  // Subtle Ambilight sampling
+  // Subtle Ambilight sampling via direct DOM update (avoids React re-renders during playback)
   useEffect(() => {
     const targetVid = isLiveWebRTC ? liveVideoRef.current : videoRef.current
     if (!targetVid) return
@@ -308,7 +319,7 @@ export default function VideoPlayer({
     if (!ctx) return
 
     const id = setInterval(() => {
-      if (targetVid.readyState < 2 || targetVid.paused) return
+      if (document.hidden || targetVid.readyState < 2 || targetVid.paused || !containerRef.current) return
       try {
         ctx.drawImage(targetVid, 0, 0, 8, 8)
         const data = ctx.getImageData(0, 0, 8, 8).data
@@ -319,11 +330,11 @@ export default function VideoPlayer({
         r = Math.round(r / count)
         g = Math.round(g / count)
         b = Math.round(b / count)
-        setAmbilightColor(`rgba(${r}, ${g}, ${b}, 0.28)`)
+        containerRef.current.style.boxShadow = `inset 0 0 90px rgba(${r}, ${g}, ${b}, 0.28)`
       } catch {
         // Cross-origin frame — keep default gold glow
       }
-    }, 600)
+    }, 2000)
 
     return () => clearInterval(id)
   }, [isLiveWebRTC, effectiveDirectUrl, isLocalHostStreaming])
@@ -418,8 +429,9 @@ export default function VideoPlayer({
   if (isLiveWebRTC) {
     return (
       <div
+        ref={containerRef}
         className="video-container flex-1 h-full flex flex-col bg-black relative anim-fade-in overflow-hidden"
-        style={{ boxShadow: `inset 0 0 90px ${ambilightColor}` }}
+        style={{ boxShadow: 'inset 0 0 90px rgba(240, 192, 96, 0.14)' }}
         onMouseMove={resetHideTimer}
         onMouseEnter={() => setShowControls(true)}
       >
@@ -598,8 +610,9 @@ export default function VideoPlayer({
   // Standard HTML5 / HLS / Live-Host-Local <video> player
   return (
     <div
+      ref={containerRef}
       className={`video-container flex-1 h-full flex flex-col bg-black relative overflow-hidden ${subFontClass}`}
-      style={{ boxShadow: `inset 0 0 90px ${ambilightColor}` }}
+      style={{ boxShadow: 'inset 0 0 90px rgba(240, 192, 96, 0.14)' }}
       onMouseMove={resetHideTimer}
       onMouseEnter={() => setShowControls(true)}
       onClick={(e) => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useSocket, getSocket } from '@/hooks/useSocket'
@@ -11,26 +11,27 @@ import { getApiBase, setApiBase } from '@/lib/api'
 import { applyTheme } from '@/lib/themes'
 import VideoPlayer from '@/components/VideoPlayer'
 import ChatSidebar from '@/components/ChatSidebar'
-import CoupleSpace from '@/components/CoupleSpace'
 import CountdownOverlay from '@/components/CountdownOverlay'
-import IncomingFileModal from '@/components/IncomingFileModal'
 import SyncToast from '@/components/SyncToast'
 import EmojiReaction from '@/components/EmojiReaction'
 import ThemeSwitcher from '@/components/ThemeSwitcher'
 import VideoQueue from '@/components/VideoQueue'
 import FaceCamBar from '@/components/FaceCamBar'
-import MovieBrowser from '@/components/MovieBrowser'
 import PinnedMoments from '@/components/PinnedMoments'
-import SourceModal from '@/components/SourceModal'
 import IntermissionOverlay from '@/components/IntermissionOverlay'
 import PokeOverlay from '@/components/PokeOverlay'
 import LightsDimOverlay from '@/components/LightsDimOverlay'
 import HoldHandOverlay from '@/components/HoldHandOverlay'
 import TouchpointOverlay from '@/components/TouchpointOverlay'
-import SleepModeOverlay from '@/components/SleepModeOverlay'
-import TicketGeneratorModal from '@/components/TicketGeneratorModal'
 import { KnockNotification } from '@/components/KnockOverlay'
 import { UpgradeWarningBanner, SessionEndedOverlay } from '@/components/UpgradeBanner'
+
+const CoupleSpace = lazy(() => import('@/components/CoupleSpace'))
+const IncomingFileModal = lazy(() => import('@/components/IncomingFileModal'))
+const MovieBrowser = lazy(() => import('@/components/MovieBrowser'))
+const SourceModal = lazy(() => import('@/components/SourceModal'))
+const SleepModeOverlay = lazy(() => import('@/components/SleepModeOverlay'))
+const TicketGeneratorModal = lazy(() => import('@/components/TicketGeneratorModal'))
 
 function isYouTube(url: string) {
   return /youtube\.com|youtu\.be/i.test(url)
@@ -488,15 +489,17 @@ export default function WatchRoom() {
       <KnockNotification roomId={roomId || ''} isHost={isHost} />
 
       {incomingFile && (
-        <IncomingFileModal
-          fileName={incomingFile.fileName}
-          fileSize={incomingFile.fileSize}
-          fromName={users.find((u) => u.id === incomingFile.fromId)?.name ?? 'Partner'}
-          progress={receivingProgress}
-          isReceiving={receivingProgress > 0}
-          onAccept={() => acceptFile(incomingFile.fromId)}
-          onReject={() => rejectFile(incomingFile.fromId)}
-        />
+        <Suspense fallback={null}>
+          <IncomingFileModal
+            fileName={incomingFile.fileName}
+            fileSize={incomingFile.fileSize}
+            fromName={users.find((u) => u.id === incomingFile.fromId)?.name ?? 'Partner'}
+            progress={receivingProgress}
+            isReceiving={receivingProgress > 0}
+            onAccept={() => acceptFile(incomingFile.fromId)}
+            onReject={() => rejectFile(incomingFile.fromId)}
+          />
+        </Suspense>
       )}
 
       {/* Main Responsive Layout */}
@@ -529,7 +532,9 @@ export default function WatchRoom() {
           <CountdownOverlay />
           <SyncToast />
           <EmojiReaction />
-          <SleepModeOverlay showPicker={showSleepPicker} onClosePicker={() => setShowSleepPicker(false)} />
+          <Suspense fallback={null}>
+            <SleepModeOverlay showPicker={showSleepPicker} onClosePicker={() => setShowSleepPicker(false)} />
+          </Suspense>
 
           <FaceCamBar
             roomId={roomId || ''}
@@ -574,7 +579,9 @@ export default function WatchRoom() {
             {panelTab === 'chat' ? (
               <ChatSidebar />
             ) : (
-              <CoupleSpace onOpenSource={() => setShowSource(true)} onOpenTicket={() => setShowTicketModal(true)} />
+              <Suspense fallback={null}>
+                <CoupleSpace onOpenSource={() => setShowSource(true)} onOpenTicket={() => setShowTicketModal(true)} />
+              </Suspense>
             )}
           </div>
         </aside>
@@ -621,22 +628,30 @@ export default function WatchRoom() {
       )}
 
       {showSource && (
-        <SourceModal
-          onClose={() => setShowSource(false)}
-          onStartScreenShare={startScreenShare}
-          onOpenBrowser={() => setShowBrowser(true)}
-          streamError={streamError}
-        />
+        <Suspense fallback={null}>
+          <SourceModal
+            onClose={() => setShowSource(false)}
+            onStartScreenShare={startScreenShare}
+            onOpenBrowser={() => setShowBrowser(true)}
+            streamError={streamError}
+          />
+        </Suspense>
       )}
 
       {showTicketModal && (
-        <TicketGeneratorModal
-          roomId={roomId || 'PLUTO-CINEMA'}
-          onClose={() => setShowTicketModal(false)}
-        />
+        <Suspense fallback={null}>
+          <TicketGeneratorModal
+            roomId={roomId || 'PLUTO-CINEMA'}
+            onClose={() => setShowTicketModal(false)}
+          />
+        </Suspense>
       )}
 
-      {showBrowser && <MovieBrowser onClose={() => setShowBrowser(false)} />}
+      {showBrowser && (
+        <Suspense fallback={null}>
+          <MovieBrowser onClose={() => setShowBrowser(false)} />
+        </Suspense>
+      )}
 
       {!plan.isPersonalMode && showWarning && !sessionEnded && (
         <UpgradeWarningBanner onDismiss={dismissWarning} />

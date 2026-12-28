@@ -33,7 +33,13 @@ export function getApiBase(): string {
   }
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined) || ''
   if (envUrl && envUrl.trim()) return normalizeOrigin(envUrl)
-  if (import.meta.env.PROD) return DEFAULT_PROD_API
+  if (
+    import.meta.env.PROD &&
+    typeof window !== 'undefined' &&
+    (window.location.hostname.endsWith('.web.app') || window.location.hostname.endsWith('.firebaseapp.com'))
+  ) {
+    return DEFAULT_PROD_API
+  }
   return ''
 }
 

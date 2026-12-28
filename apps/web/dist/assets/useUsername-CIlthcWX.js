@@ -1,0 +1,1 @@
+import{r as o}from"./vendor-ByROB6Wy.js";const e="somniwatch_username";function l(){const[t,a]=o.useState(()=>localStorage.getItem(e)??"");return{name:t,saveName:r=>{const m=r.trim();localStorage.setItem(e,m),a(m)},clearName:()=>{localStorage.removeItem(e),a("")},hasName:t.trim().length>0}}export{l as u};

@@ -2,6 +2,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 const express = require('express');
 const http = require('http');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const axios = require('axios');
@@ -97,7 +98,61 @@ const io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] },
 
 app.use(cors());
 const webDistPath = path.join(__dirname, '..', 'web', 'dist');
-app.use(express.static(webDistPath));
+
+// Fast zero-dependency Brotli / Gzip memory cache for hashed Vite bundles & text responses
+const COMPRESSIBLE_EXT = /\.(js|css|html|json|svg|txt|xml|ico)$/i;
+const compressedAssetCache = new Map();
+function sendCompressedStatic(req, res, next) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const cleanUrl = (req.path || '/').split('?')[0];
+  if (cleanUrl !== '/' && !COMPRESSIBLE_EXT.test(cleanUrl)) return next();
+
+  const ae = String(req.headers['accept-encoding'] || '');
+  const enc = ae.includes('br') ? 'br' : ae.includes('gzip') ? 'gzip' : null;
+  if (!enc) return next();
+
+  const relPath = cleanUrl === '/' ? 'index.html' : cleanUrl.replace(/^\/+/, '');
+  const fullPath = path.resolve(webDistPath, relPath);
+  if (!fullPath.startsWith(path.resolve(webDistPath))) return next();
+
+  const cacheKey = `${fullPath}:${enc}`;
+  const cached = compressedAssetCache.get(cacheKey);
+  const serve = (entry) => {
+    res.setHeader('Content-Encoding', enc);
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.type(path.extname(fullPath));
+    if (cleanUrl.startsWith('/assets/')) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+    return res.send(entry);
+  };
+
+  if (cached) return serve(cached);
+  fs.readFile(fullPath, (err, raw) => {
+    if (err || !raw || raw.length < 512) return next();
+    const fn = enc === 'br' ? zlib.brotliCompress : zlib.gzip;
+    const opts = enc === 'br'
+      ? { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }
+      : { level: 6 };
+    fn(raw, opts, (cErr, out) => {
+      if (cErr || !out) return next();
+      if (compressedAssetCache.size < 200) compressedAssetCache.set(cacheKey, out);
+      return serve(out);
+    });
+  });
+}
+
+app.use(sendCompressedStatic);
+app.use('/assets', express.static(path.join(webDistPath, 'assets'), { maxAge: '1y', immutable: true }));
+app.use(express.static(webDistPath, {
+  setHeaders(res, filePath) {
+    if (filePath.endsWith('.html') || filePath.endsWith('manifest.json')) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  },
+}));
 app.use('/api/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '2mb' }));
 
@@ -1198,4 +1253,7 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => console.log(`SomniWatch server (${APP_MODE} mode) on port ${PORT}`));
+server.listen(PORT, () => {
+  console.log(`SomniWatch server (${APP_MODE} mode) on port ${PORT}`);
+  resolveIceServers().catch(() => {});
+});
