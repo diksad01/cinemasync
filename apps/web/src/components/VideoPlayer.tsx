@@ -4,7 +4,7 @@ import { apiUrl } from '@/lib/api'
 import { useStore } from '@/store'
 import { getSocket } from '@/hooks/useSocket'
 import { useVideoSync } from '@/hooks/useVideoSync'
-import type { StreamStatus } from '@/hooks/useCinemaStream'
+import { resumeActiveCinemaAudio, type StreamStatus } from '@/hooks/useCinemaStream'
 import { parseSrtToVtt, shiftVttTimestamps, createVttBlobUrl } from '@/lib/subtitles'
 import YouTubePlayer from './YouTubePlayer'
 
@@ -73,6 +73,7 @@ export default function VideoPlayer({
   const [showControls, setShowControls] = useState(true)
   const [showSubMenu, setShowSubMenu] = useState(false)
   const [needsStreamTap, setNeedsStreamTap] = useState(false)
+  const [viewerMuted, setViewerMuted] = useState(false)
   const [hasLiveFrames, setHasLiveFrames] = useState(false)
   const [showSlowReconnect, setShowSlowReconnect] = useState(false)
   const [dualLocalUrl, setDualLocalUrl] = useState<string | null>(null)
@@ -153,19 +154,38 @@ export default function VideoPlayer({
       vid.muted = true // avoid host audio echo
       vid.play().catch(() => {})
       setNeedsStreamTap(false)
+      setViewerMuted(false)
     } else {
       vid.muted = false
       const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
       vid.volume = Math.max(0, Math.min(1, eff))
       vid.play()
-        .then(() => setNeedsStreamTap(false))
+        .then(() => {
+          if (vid.muted || vid.volume === 0) {
+            setNeedsStreamTap(true)
+            setViewerMuted(true)
+          } else {
+            setNeedsStreamTap(false)
+            setViewerMuted(false)
+          }
+        })
         .catch(() => {
           // Mobile browsers block unmuted autoplay — start muted right away so video plays immediately
           vid.muted = true
           vid.play().catch(() => {})
           setNeedsStreamTap(true)
+          setViewerMuted(true)
         })
     }
+
+    const onVolChange = () => {
+      if (!isScreenHostPreview) {
+        setViewerMuted(vid.muted || vid.volume === 0)
+        if (vid.muted) setNeedsStreamTap(true)
+      }
+    }
+    vid.addEventListener('volumechange', onVolChange)
+    return () => vid.removeEventListener('volumechange', onVolChange)
   }, [isViewerLiveStream, isScreenHostPreview, remoteCinemaStream, localCinemaStream])
 
   // Auto-resume live viewer <video> if mobile OS pauses it when Voice/FaceCam grabs mic/camera
@@ -390,6 +410,7 @@ export default function VideoPlayer({
   const togglePlay = () => {
     const vid = videoRef.current
     if (!vid) return
+    resumeActiveCinemaAudio(vid).catch(() => {})
     vid.paused ? vid.play().catch(() => {}) : vid.pause()
   }
 
@@ -511,11 +532,14 @@ export default function VideoPlayer({
               if (!vid) return
               vid.muted = false
               const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
-              vid.volume = Math.max(0, Math.min(1, eff))
+              vid.volume = Math.max(0, Math.min(1, eff || 0.9))
+              if (movieVolume === 0) setMovieVolume(0.9)
               setNeedsStreamTap(false)
+              setViewerMuted(false)
               vid.play().catch((err) => {
                 if (err?.name === 'NotAllowedError') {
                   setNeedsStreamTap(true)
+                  setViewerMuted(true)
                 } else {
                   vid.muted = true
                   vid.play().catch(() => {})
@@ -527,6 +551,26 @@ export default function VideoPlayer({
           >
             {hasLiveFrames ? '🔊 Tap for Sound' : '🎬 Tap to Watch & Hear'}
           </button>
+        )}
+
+        {/* Warn if host stream actually contains 0 audio tracks */}
+        {!isScreenHostPreview && hasLiveFrames && remoteCinemaStream && remoteCinemaStream.getAudioTracks().length === 0 && (
+          <div
+            className="absolute top-3 right-3 z-20 px-3 py-1 rounded-full text-[11px] font-medium glass"
+            style={{ border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)' }}
+          >
+            🔇 No audio from host
+          </div>
+        )}
+
+        {/* Host screen share audio warning */}
+        {isScreenHostPreview && streamError && (
+          <div
+            className="absolute top-12 left-3 right-3 sm:right-auto sm:max-w-md z-20 px-3 py-1.5 rounded-xl text-[11px] font-medium glass"
+            style={{ border: '1px solid rgba(248,113,113,0.45)', color: 'var(--red)' }}
+          >
+            ⚠ {streamError}
+          </div>
         )}
 
         {/* Controls */}
@@ -545,14 +589,46 @@ export default function VideoPlayer({
           )}
           {!isScreenHostPreview && (
             <div className="flex items-center gap-2">
-              <span className="text-xs">🔊</span>
+              <button
+                onClick={() => {
+                  const vid = liveVideoRef.current
+                  if (!vid) return
+                  const nextMuted = !vid.muted
+                  vid.muted = nextMuted
+                  if (!nextMuted) {
+                    const eff = isPartnerSpeaking && autoDuck ? movieVolume * 0.65 : movieVolume
+                    vid.volume = Math.max(0, Math.min(1, eff || 0.9))
+                    if (movieVolume === 0) setMovieVolume(0.9)
+                    setNeedsStreamTap(false)
+                    vid.play().catch(() => {})
+                  }
+                  setViewerMuted(nextMuted)
+                }}
+                className="px-2 py-1 rounded-lg text-xs font-semibold"
+                style={{
+                  background: viewerMuted ? 'rgba(248,113,113,0.2)' : 'rgba(255,255,255,0.08)',
+                  color: viewerMuted ? 'var(--red)' : 'var(--ink)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                }}
+                title={viewerMuted ? 'Tap to Unmute' : 'Mute'}
+              >
+                {viewerMuted ? '🔇 Unmute' : '🔊'}
+              </button>
               <input
                 type="range"
                 min={0}
                 max={1}
                 step={0.05}
                 value={movieVolume}
-                onChange={(e) => setMovieVolume(parseFloat(e.target.value))}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value)
+                  setMovieVolume(v)
+                  if (liveVideoRef.current && v > 0 && liveVideoRef.current.muted) {
+                    liveVideoRef.current.muted = false
+                    setViewerMuted(false)
+                    setNeedsStreamTap(false)
+                  }
+                }}
                 className="w-20 h-1 appearance-none rounded-full cursor-pointer"
                 style={{ background: `linear-gradient(to right, var(--gold) ${movieVolume * 100}%, rgba(255,255,255,0.15) ${movieVolume * 100}%)` }}
               />

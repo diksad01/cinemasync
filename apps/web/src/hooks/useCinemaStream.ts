@@ -14,6 +14,14 @@ interface AudioGraph {
 
 const elementAudioGraphs = new WeakMap<HTMLVideoElement, AudioGraph>()
 
+export async function resumeActiveCinemaAudio(hostVideoEl?: HTMLVideoElement | null) {
+  if (!hostVideoEl) return
+  const graph = elementAudioGraphs.get(hostVideoEl)
+  if (graph && graph.ctx.state === 'suspended') {
+    await graph.ctx.resume().catch(() => {})
+  }
+}
+
 export function useCinemaStream() {
   const {
     activeStream,
@@ -214,6 +222,11 @@ export function useCinemaStream() {
       setLocalCinemaStream(stream)
       setVideoUrl(null, null)
 
+      const hasAudioTrack = stream.getAudioTracks().length > 0
+      if (!hasAudioTrack) {
+        setStreamError('No audio was shared — pick "Chrome Tab" + "Share tab audio", or "Entire Screen" + "Share system audio" for VLC.')
+      }
+
       const socket = getSocket()
       const st = useStore.getState()
       const title = videoTrack?.label || 'Screen Share'
@@ -229,7 +242,7 @@ export function useCinemaStream() {
         id: crypto.randomUUID(),
         userId: 'system',
         name: 'System',
-        text: `📺 Started ${selectedQuality} screen share (${stream.getAudioTracks().length ? 'with audio' : 'no audio track shared'})`,
+        text: `📺 Started ${selectedQuality} screen share (${hasAudioTrack ? 'with audio' : 'no audio track shared'})`,
         timestamp: Date.now(),
         isSystem: true,
       })
@@ -309,13 +322,43 @@ export function useCinemaStream() {
         await graph.ctx.resume().catch(() => {})
       }
       activeGraphRef.current = graph
+
+      const onHostPlayOrTap = () => {
+        if (graph && graph.ctx.state === 'suspended') {
+          graph.ctx.resume().then(() => {
+            setStreamError((prev) => (prev?.includes('Tap anywhere on the video') ? null : prev))
+          }).catch(() => {})
+        }
+      }
+      hostVideoEl.addEventListener('play', onHostPlayOrTap)
+      hostVideoEl.addEventListener('pointerdown', onHostPlayOrTap)
+
+      if (graph.ctx.state === 'suspended') {
+        setStreamError('Audio paused by browser — tap Play or click anywhere on the video to send sound.')
+      }
+
+      // Check shortly after playback starts whether Chrome actually decoded audio frames (catches silent AC3/DTS MKVs)
+      setTimeout(() => {
+        if (hostVideoEl !== localVideoElRef.current || hostVideoEl.paused) return
+        const decodedBytes = (hostVideoEl as any).webkitAudioDecodedByteCount
+        const nativeAudioTracks = (hostVideoEl as any).audioTracks
+        if (
+          (typeof decodedBytes === 'number' && decodedBytes === 0 && hostVideoEl.currentTime > 1) ||
+          (nativeAudioTracks && nativeAudioTracks.length === 0)
+        ) {
+          setStreamError('No decodable audio in this file (e.g. Dolby/AC3 MKV). Open it in VLC and share Entire Screen + system audio!')
+        }
+      }, 2200)
+
       const st = useStore.getState()
       const effVol = st.isPartnerSpeaking && st.autoDuck ? st.movieVolume * 0.65 : st.movieVolume
       graph.localGain.gain.value = effVol
 
       const captured: MediaStream = captureFn.call(hostVideoEl, 30)
       const videoTracks = captured.getVideoTracks()
-      const audioTracks = graph.dest.stream.getAudioTracks()
+      const graphAudioTracks = graph.dest.stream.getAudioTracks()
+      const capturedAudioTracks = captured.getAudioTracks()
+      const audioTracks = graphAudioTracks.length > 0 ? graphAudioTracks : capturedAudioTracks
       if (videoTracks.length === 0 || hostVideoEl.videoWidth === 0) {
         setStreamError('Chrome could not decode video from this file (e.g. H.265/HEVC MKV). Open it in VLC and use Screen Share instead!')
         stopHosting(false)
