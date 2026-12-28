@@ -245,12 +245,20 @@ export function useCinemaStream() {
       hostVideoEl.muted = false
       hostVideoEl.playsInline = true
 
-      // Wait briefly for metadata so captureStream has valid video/audio tracks
+      // Wait for metadata + first frame so large 2hr MP4/MKV files expose valid tracks and duration
       if (hostVideoEl.readyState < 1) {
         await new Promise<void>((resolve) => {
           const done = () => resolve()
-          const timer = setTimeout(done, 4000)
+          const timer = setTimeout(done, 8000)
           hostVideoEl.addEventListener('loadedmetadata', () => { clearTimeout(timer); done() }, { once: true })
+          hostVideoEl.addEventListener('error', () => { clearTimeout(timer); done() }, { once: true })
+        })
+      }
+      if (hostVideoEl.readyState < 2) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve()
+          const timer = setTimeout(done, 2500)
+          hostVideoEl.addEventListener('loadeddata', () => { clearTimeout(timer); done() }, { once: true })
           hostVideoEl.addEventListener('error', () => { clearTimeout(timer); done() }, { once: true })
         })
       }
@@ -289,6 +297,11 @@ export function useCinemaStream() {
       const captured: MediaStream = captureFn.call(hostVideoEl, 30)
       const videoTracks = captured.getVideoTracks()
       const audioTracks = graph.dest.stream.getAudioTracks()
+      if (videoTracks.length === 0) {
+        setStreamError('Chrome could not decode video from this file format. Open it in VLC and use Screen Share instead!')
+        stopHosting(false)
+        return false
+      }
       const combined = new MediaStream([...videoTracks, ...audioTracks])
 
       hostStreamRef.current = combined
@@ -301,12 +314,20 @@ export function useCinemaStream() {
         title: file.name,
       })
 
+      const durSec = Number.isFinite(hostVideoEl.duration) ? hostVideoEl.duration : 0
+      const mins = Math.floor(durSec / 60)
+      const sizeMb = Math.round(file.size / (1024 * 1024))
+      const shortWarning =
+        durSec > 0 && durSec < 120 && file.size > 150 * 1024 * 1024
+          ? ' ⚠ Browser only indexed ~1 min of this file — if it cuts short or won’t seek, open it in VLC and use Screen Share!'
+          : ''
+
       getSocket()?.emit('stream_start', { mode: 'local', title: file.name })
       addMessage({
         id: crypto.randomUUID(),
         userId: 'system',
         name: 'System',
-        text: `🎬 Streaming local file live: ${file.name}`,
+        text: `🎬 Streaming local file live: ${file.name} (${mins > 0 ? `${mins}m` : 'live'}${sizeMb ? ` · ${sizeMb} MB` : ''})${shortWarning}`,
         timestamp: Date.now(),
         isSystem: true,
       })

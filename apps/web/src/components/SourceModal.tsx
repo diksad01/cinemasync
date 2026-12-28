@@ -210,6 +210,7 @@ export default function SourceModal({
                     setLocalFileRequest(f)
                     onClose()
                   }
+                  e.target.value = ''
                 }}
               />
               <input
@@ -224,6 +225,7 @@ export default function SourceModal({
                     getSocket()?.emit('sync_url', { url: f.name, videoType: 'dual_local' })
                     onClose()
                   }
+                  e.target.value = ''
                 }}
               />
 
@@ -251,6 +253,10 @@ export default function SourceModal({
                   If you both already downloaded the same movie file, 0 MB of video is streamed — only timestamps sync!
                 </p>
               </button>
+
+              <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--faint)' }}>
+                Tip: If a 2hr <span className="font-mono">.mkv</span> only shows ~1 min or has no audio in the browser (incomplete download index or AC3/HEVC track), play it in <strong style={{ color: 'var(--muted)' }}>VLC</strong> and share the VLC window via <strong style={{ color: 'var(--muted)' }}>🖥 Screen Share</strong> instead.
+              </p>
             </div>
           )}
 

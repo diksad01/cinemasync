@@ -286,27 +286,48 @@ export default function VideoPlayer({
     }
   }, [effectiveDirectUrl, videoUrl, isLiveWebRTC, isLocalHostMode, videoType])
 
-  // Track video playback events
+  // Track video playback events (including finite seekable fallback for large MKV/MP4)
   useEffect(() => {
     const vid = videoRef.current
     if (!vid) return
-    const onTime = () => setCurrentTime(vid.currentTime)
-    const onDur = () => setDuration(vid.duration || 0)
+    const readDur = () => {
+      if (Number.isFinite(vid.duration) && vid.duration > 0) return vid.duration
+      if (vid.seekable && vid.seekable.length > 0) {
+        const end = vid.seekable.end(vid.seekable.length - 1)
+        if (Number.isFinite(end) && end > 0) return end
+      }
+      return 0
+    }
+    const onTime = () => {
+      setCurrentTime(vid.currentTime)
+      const d = readDur()
+      if (d > 0) setDuration(d)
+    }
+    const onDur = () => setDuration(readDur())
     const onPlay = () => setPlaying(true)
     const onPause = () => { setPlaying(false); setShowControls(true) }
+
+    onDur()
+    setCurrentTime(vid.currentTime || 0)
+    setPlaying(!vid.paused)
+
     vid.addEventListener('timeupdate', onTime)
     vid.addEventListener('loadedmetadata', onDur)
     vid.addEventListener('durationchange', onDur)
+    vid.addEventListener('progress', onDur)
+    vid.addEventListener('canplay', onDur)
     vid.addEventListener('play', onPlay)
     vid.addEventListener('pause', onPause)
     return () => {
       vid.removeEventListener('timeupdate', onTime)
       vid.removeEventListener('loadedmetadata', onDur)
       vid.removeEventListener('durationchange', onDur)
+      vid.removeEventListener('progress', onDur)
+      vid.removeEventListener('canplay', onDur)
       vid.removeEventListener('play', onPlay)
       vid.removeEventListener('pause', onPause)
     }
-  }, [videoUrl, effectiveDirectUrl, isLocalHostStreaming])
+  }, [videoUrl, effectiveDirectUrl, isLocalHostStreaming, localFileRequest])
 
   // Subtle Ambilight sampling via direct DOM update (avoids React re-renders during playback)
   useEffect(() => {
@@ -758,7 +779,7 @@ export default function VideoPlayer({
           <input
             type="range"
             min={0}
-            max={duration || 100}
+            max={duration > 0 ? duration : Math.max(currentTime, 1)}
             step={0.1}
             value={currentTime}
             onChange={seek}
@@ -773,7 +794,7 @@ export default function VideoPlayer({
           </button>
 
           <span className="text-xs font-mono" style={{ color: 'rgba(255,255,255,0.75)' }}>
-            {fmt(currentTime)} / {fmt(duration)}
+            {fmt(currentTime)} / {duration > 0 ? fmt(duration) : '--:--'}
           </span>
 
           {isLocalHostStreaming && onStopStream && (
